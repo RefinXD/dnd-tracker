@@ -1,0 +1,166 @@
+// Derived numbers. Pure functions of a Build plus the content lookup.
+import { ABILITIES, CLASSES, FULL_SLOTS, PACT_SLOTS, SKILLS } from './data.ts';
+import type { Ability, Build, CasterKind, Lookup, Scores } from './types.ts';
+
+export const mod = (score: number) => Math.floor((score - 10) / 2);
+export const totalLevel = (b: Build) => b.classes.reduce((n, c) => n + c.level, 0);
+export const proficiencyBonus = (level: number) => 2 + Math.floor((Math.max(1, level) - 1) / 4);
+
+/** Ability scores after racial bonuses, ASIs and feat increases (uncapped; the checker reports anything over 20). */
+export function finalScores(b: Build, lookup: Lookup): Scores {
+	const s = { ...b.baseScores };
+	for (const a of ABILITIES) s[a] += b.racialBonuses[a] ?? 0;
+	for (const c of b.choices) {
+		if (c.kind === 'asi') for (const a of ABILITIES) s[a] += c.asi?.[a] ?? 0;
+		if (c.kind === 'feat') {
+			for (const a of ABILITIES) s[a] += c.asi?.[a] ?? 0; // half-feats store their +1 here
+			const feat = c.featId ? lookup(c.featId) : undefined;
+			for (const a of ABILITIES) s[a] += feat?.effects?.abilities?.[a] ?? 0;
+		}
+	}
+	return s;
+}
+
+/** How a class casts for this character: the class itself, or a third-caster subclass. */
+export function casterOf(classId: string, subclassId: string | undefined, lookup: Lookup): { kind: CasterKind; ability?: Ability } {
+	const rules = CLASSES[classId];
+	if (rules && rules.caster !== 'none') return { kind: rules.caster, ability: rules.castAbility };
+	const sub = subclassId ? lookup(subclassId) : undefined;
+	if (sub?.effects?.caster) return { kind: sub.effects.caster, ability: sub.effects.castAbility };
+	return { kind: 'none' };
+}
+
+/** Effective caster level of one class when it is the only spellcasting class (PHB rounds up). */
+function soloCasterLevel(kind: CasterKind, level: number): number {
+	if (kind === 'full') return level;
+	if (kind === 'half') return level >= 2 ? Math.ceil(level / 2) : 0;
+	if (kind === 'third') return level >= 3 ? Math.ceil(level / 3) : 0;
+	return 0;
+}
+
+export interface Slots {
+	slots: number[]; // index 0 = 1st-level slots
+	pact?: { count: number; level: number };
+	casterLevel: number;
+}
+
+export function spellSlots(b: Build, lookup: Lookup): Slots {
+	const casters = b.classes
+		.map((c) => ({ c, k: casterOf(c.classId, c.subclassId, lookup).kind }))
+		.filter((x) => x.k !== 'none' && x.k !== 'pact');
+	let casterLevel = 0;
+	if (casters.length === 1) {
+		casterLevel = soloCasterLevel(casters[0].k, casters[0].c.level);
+	} else {
+		for (const { c, k } of casters) {
+			if (k === 'full') casterLevel += c.level;
+			if (k === 'half') casterLevel += Math.floor(c.level / 2);
+			if (k === 'third') casterLevel += Math.floor(c.level / 3);
+		}
+	}
+	const warlock = b.classes.find((c) => casterOf(c.classId, c.subclassId, lookup).kind === 'pact');
+	const pactRow = warlock ? PACT_SLOTS[Math.min(20, warlock.level) - 1] : undefined;
+	return {
+		slots: casterLevel > 0 ? [...FULL_SLOTS[Math.min(20, casterLevel) - 1]] : [],
+		pact: pactRow ? { count: pactRow[0], level: pactRow[1] } : undefined,
+		casterLevel
+	};
+}
+
+/** Highest spell level a class can learn or prepare, judged by that class alone. */
+export function maxSpellLevel(kind: CasterKind, classLevel: number): number {
+	if (kind === 'full') return Math.min(9, Math.ceil(classLevel / 2));
+	if (kind === 'pact') return Math.min(5, Math.ceil(classLevel / 2));
+	if (kind === 'half') return classLevel >= 2 ? Math.min(5, Math.ceil(classLevel / 4)) : 0;
+	if (kind === 'third') return classLevel >= 3 ? Math.min(4, Math.ceil(classLevel / 6)) : 0;
+	return 0;
+}
+
+export function maxHp(b: Build, scores: Scores): number {
+	const con = mod(scores.con);
+	const perLevel = b.bonuses?.hpPerLevel ?? 0;
+	let hp = 0;
+	let first = true;
+	for (const c of b.classes) {
+		const die = CLASSES[c.classId]?.hitDie ?? 8;
+		for (let i = 0; i < c.level; i++) {
+			const roll = b.hpMethod === 'rolled' ? c.hpRolls?.[i] : undefined;
+			const gain = first ? die : (roll ?? die / 2 + 1);
+			first = false;
+			hp += Math.max(1, gain + con) + perLevel;
+		}
+	}
+	return hp;
+}
+
+export interface Sheet {
+	level: number;
+	proficiency: number;
+	scores: Scores;
+	mods: Scores;
+	saves: Record<Ability, { bonus: number; proficient: boolean }>;
+	skills: Record<string, { bonus: number; proficient: boolean; expertise: boolean; ability: Ability }>;
+	passive: { perception: number; insight: number; investigation: number };
+	initiative: number;
+	hp: number;
+	acHint: number;
+	ac: number;
+	acConfirmed: boolean;
+	casting: { classId: string; ability: Ability; saveDc: number; attack: number; maxSpellLevel: number }[];
+	slots: Slots;
+}
+
+export function computeSheet(b: Build, lookup: Lookup): Sheet {
+	const level = totalLevel(b);
+	const prof = proficiencyBonus(level);
+	const scores = finalScores(b, lookup);
+	const mods = Object.fromEntries(ABILITIES.map((a) => [a, mod(scores[a])])) as Scores;
+
+	const saveProf = new Set(CLASSES[b.classes[0]?.classId]?.saves ?? []);
+	const saves = Object.fromEntries(
+		ABILITIES.map((a) => {
+			const p = saveProf.has(a);
+			return [a, { bonus: mods[a] + (p ? prof : 0) + (b.bonuses?.saves?.[a] ?? 0), proficient: p }];
+		})
+	) as Sheet['saves'];
+
+	const skills: Sheet['skills'] = {};
+	for (const [skill, ability] of Object.entries(SKILLS)) {
+		const p = b.skills.includes(skill);
+		const e = p && b.expertise.includes(skill);
+		skills[skill] = { bonus: mods[ability] + (e ? prof * 2 : p ? prof : 0), proficient: p, expertise: e, ability };
+	}
+	const pb = b.bonuses?.passive ?? {};
+	const passive = {
+		perception: 10 + skills.perception.bonus + (pb.perception ?? 0),
+		insight: 10 + skills.insight.bonus + (pb.insight ?? 0),
+		investigation: 10 + skills.investigation.bonus + (pb.investigation ?? 0)
+	};
+
+	const dexForAc = b.armor ? (b.armor.dexCap === null ? mods.dex : Math.min(b.armor.dexCap, mods.dex)) : mods.dex;
+	const acHint = (b.armor ? b.armor.base : 10) + dexForAc + (b.shield ? 2 : 0) + (b.bonuses?.ac ?? 0);
+
+	const casting = b.classes.flatMap((c) => {
+		const k = casterOf(c.classId, c.subclassId, lookup);
+		if (k.kind === 'none' || !k.ability) return [];
+		const m = mods[k.ability];
+		return [{ classId: c.classId, ability: k.ability, saveDc: 8 + prof + m, attack: prof + m, maxSpellLevel: maxSpellLevel(k.kind, c.level) }];
+	});
+
+	return {
+		level,
+		proficiency: prof,
+		scores,
+		mods,
+		saves,
+		skills,
+		passive,
+		initiative: mods.dex + (b.bonuses?.initiative ?? 0),
+		hp: maxHp(b, scores),
+		acHint,
+		ac: b.acOverride ?? acHint,
+		acConfirmed: b.acOverride !== undefined,
+		casting,
+		slots: spellSlots(b, lookup)
+	};
+}

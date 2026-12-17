@@ -1,0 +1,39 @@
+{
+	"name": "party-ledger",
+	"version": "0.1.0",
+	"private": true,
+	"type": "module",
+	"engines": {
+		"node": ">=22.6"
+	},
+	"scripts": {
+		"dev": "vite dev",
+		"build": "vite build",
+		"preview": "vite preview",
+		"start": "node build",
+		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
+		"test:rules": "node --test --experimental-strip-types --no-warnings src/lib/rules/*.test.ts",
+		"db:push": "drizzle-kit push",
+		"db:generate": "drizzle-kit generate",
+		"db:migrate": "tsx scripts/migrate.ts",
+		"seed": "tsx scripts/seed.ts",
+		"seed:no-sample": "tsx scripts/seed.ts --no-sample"
+	},
+	"dependencies": {
+		"better-sqlite3": "^12.2.0",
+		"drizzle-orm": "^0.44.0",
+		"tsx": "^4.20.0"
+	},
+	"devDependencies": {
+		"@sveltejs/adapter-node": "^5.2.0",
+		"@sveltejs/kit": "^2.22.0",
+		"@sveltejs/vite-plugin-svelte": "^6.1.0",
+		"@types/better-sqlite3": "^7.6.13",
+		"@types/node": "^22.15.0",
+		"drizzle-kit": "^0.31.0",
+		"svelte": "^5.35.0",
+		"svelte-check": "^4.2.0",
+		"typescript": "^5.8.0",
+		"vite": "^7.0.0"
+	}
+}

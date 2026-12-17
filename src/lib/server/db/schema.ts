@@ -1,0 +1,115 @@
+import { sql } from 'drizzle-orm';
+import { integer, sqliteTable, text, uniqueIndex, index } from 'drizzle-orm/sqlite-core';
+import type { Build, Entry } from '../../rules/types.ts';
+
+const now = sql`(unixepoch())`;
+const created = () => integer('created_at', { mode: 'timestamp' }).notNull().default(now);
+
+export interface CampaignOptions {
+	multiclassing: boolean;
+	feats: boolean;
+	customOrigin: boolean;
+}
+
+export const campaigns = sqliteTable('campaigns', {
+	id: text('id').primaryKey(),
+	name: text('name').notNull(),
+	ruleset: text('ruleset', { enum: ['2014'] }).notNull().default('2014'),
+	options: text('options', { mode: 'json' }).$type<CampaignOptions>().notNull(),
+	createdAt: created()
+});
+
+export const users = sqliteTable(
+	'users',
+	{
+		id: text('id').primaryKey(),
+		campaignId: text('campaign_id').notNull().references(() => campaigns.id),
+		discordId: text('discord_id').notNull(),
+		name: text('name').notNull(),
+		role: text('role', { enum: ['dm', 'player'] }).notNull().default('player'),
+		createdAt: created()
+	},
+	(t) => [uniqueIndex('users_discord').on(t.discordId)]
+);
+
+export const invites = sqliteTable('invites', {
+	token: text('token').primaryKey(),
+	campaignId: text('campaign_id').notNull().references(() => campaigns.id),
+	createdBy: text('created_by').notNull().references(() => users.id),
+	usedBy: text('used_by').references(() => users.id),
+	expiresAt: integer('expires_at', { mode: 'timestamp' }).notNull(),
+	createdAt: created()
+});
+
+export const sessions = sqliteTable('sessions', {
+	id: text('id').primaryKey(), // store a hash of the cookie value, never the raw token
+	userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+	expiresAt: integer('expires_at', { mode: 'timestamp' }).notNull()
+});
+
+/** Structured fields the rules engine reads (everything in Entry except id, type and name). */
+export type EntryData = Omit<Entry, 'id' | 'type' | 'name'> & {
+	school?: string;
+	castingTime?: string;
+	range?: string;
+	components?: string;
+	duration?: string;
+	concentration?: boolean;
+	ritual?: boolean;
+};
+
+export const entries = sqliteTable(
+	'entries',
+	{
+		id: text('id').primaryKey(),
+		campaignId: text('campaign_id').notNull().references(() => campaigns.id),
+		type: text('type').$type<Entry['type']>().notNull(),
+		name: text('name').notNull(),
+		source: text('source').notNull(), // 'SRD 5.1', "Xanathar's Guide", 'Homebrew', ...
+		srd: integer('srd', { mode: 'boolean' }).notNull().default(false),
+		data: text('data', { mode: 'json' }).$type<EntryData>().notNull(),
+		summary: text('summary'), // one line in the DM's own words
+		description: text('description'), // full text: SRD entries only
+		wikidotUrl: text('wikidot_url'),
+		inDdbHomebrew: integer('in_ddb_homebrew', { mode: 'boolean' }).notNull().default(false),
+		status: text('status', { enum: ['approved', 'suggested'] }).notNull().default('approved'),
+		suggestedBy: text('suggested_by').references(() => users.id),
+		createdAt: created()
+	},
+	(t) => [index('entries_type').on(t.campaignId, t.type)]
+);
+
+export const characters = sqliteTable('characters', {
+	id: text('id').primaryKey(),
+	campaignId: text('campaign_id').notNull().references(() => campaigns.id),
+	ownerId: text('owner_id').references(() => users.id), // null until a player claims it
+	name: text('name').notNull(),
+	build: text('build', { mode: 'json' }).$type<Build>(), // last approved build; null before level 1 is approved
+	notes: text('notes').notNull().default(''),
+	equipment: text('equipment').notNull().default(''),
+	isSample: integer('is_sample', { mode: 'boolean' }).notNull().default(false),
+	updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull().default(now),
+	createdAt: created()
+});
+
+export const changeRequests = sqliteTable('change_requests', {
+	id: text('id').primaryKey(),
+	characterId: text('character_id').notNull().references(() => characters.id, { onDelete: 'cascade' }),
+	kind: text('kind', { enum: ['creation', 'level-up', 'fix'] }).notNull(),
+	proposed: text('proposed', { mode: 'json' }).$type<Build>().notNull(),
+	state: text('state', { enum: ['draft', 'submitted', 'approved', 'returned'] }).notNull().default('draft'),
+	dmNote: text('dm_note'),
+	submittedAt: integer('submitted_at', { mode: 'timestamp' }),
+	decidedAt: integer('decided_at', { mode: 'timestamp' }),
+	createdAt: created()
+});
+
+export const checklistItems = sqliteTable('checklist_items', {
+	id: text('id').primaryKey(),
+	characterId: text('character_id').notNull().references(() => characters.id, { onDelete: 'cascade' }),
+	requestId: text('request_id').notNull().references(() => changeRequests.id, { onDelete: 'cascade' }),
+	text: text('text').notNull(),
+	entryId: text('entry_id').references(() => entries.id), // set when ticking it should flag the entry as D&D Beyond homebrew
+	done: integer('done', { mode: 'boolean' }).notNull().default(false),
+	createdAt: created()
+});

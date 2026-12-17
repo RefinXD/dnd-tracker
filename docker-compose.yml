@@ -1,0 +1,49 @@
+# VPS: `docker compose up -d` (app + Caddy for HTTPS + nightly backups).
+# Raspberry Pi behind Cloudflare Tunnel: `docker compose --profile tunnel up -d app backup tunnel`
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_PATH: /data/ledger.db
+      ORIGIN: https://${DOMAIN}
+    volumes:
+      - ./data:/data
+    expose:
+      - "3000"
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    depends_on: [app]
+
+  backup:
+    image: alpine:3
+    restart: unless-stopped
+    volumes:
+      - ./data:/data:ro
+      - ./backups:/backups
+      - ./scripts/backup.sh:/backup.sh:ro
+    entrypoint: ["sh", "-c", "apk add --no-cache sqlite >/dev/null && while true; do sh /backup.sh; sleep 86400; done"]
+
+  # For the Pi later: needs TUNNEL_TOKEN in .env (Cloudflare Zero Trust > Tunnels), route it to http://app:3000
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    profiles: [tunnel]
+    restart: unless-stopped
+    command: tunnel run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN}
+    depends_on: [app]
+
+volumes:
+  caddy_data:

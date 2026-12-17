@@ -1,0 +1,21 @@
+:root {
+	color-scheme: light dark;
+	--bg: light-dark(#ffffff, #15100f);
+	--ink: light-dark(#1b1514, #f1e9e4);
+	--mut: light-dark(#6b5f5b, #b3a6a0);
+	--card: light-dark(#f6f1ef, #231b19);
+	--line: light-dark(#e2d8d4, #3d302d);
+	--red: #5b1418;
+	--acc: light-dark(#0b8a82, #3fd0c4);
+	--bad: light-dark(#b3261e, #ff7a6e);
+	--warn: light-dark(#b26a00, #f2b14c);
+}
+* { box-sizing: border-box; min-width: 0; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.5 'Alegreya Sans', system-ui, sans-serif; }
+h1, h2, h3 { font-family: Cinzel, Georgia, serif; line-height: 1.1; margin: 0; }
+a { color: inherit; }
+.wrap { max-width: 1100px; margin: 0 auto; padding: 0 max(4vw, 16px); }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
+.mut { color: var(--mut); }
+.tag { font-size: 13px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--mut); }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
