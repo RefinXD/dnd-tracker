@@ -33,7 +33,7 @@ export const users = sqliteTable(
 );
 
 export const invites = sqliteTable('invites', {
-	token: text('token').primaryKey(),
+	token: text('token').primaryKey(), // HMAC of the link's token (see src/lib/server/auth), never the token itself
 	campaignId: text('campaign_id').notNull().references(() => campaigns.id),
 	createdBy: text('created_by').notNull().references(() => users.id),
 	usedBy: text('used_by').references(() => users.id),
@@ -42,7 +42,7 @@ export const invites = sqliteTable('invites', {
 });
 
 export const sessions = sqliteTable('sessions', {
-	id: text('id').primaryKey(), // store a hash of the cookie value, never the raw token
+	id: text('id').primaryKey(), // HMAC of the cookie value (see src/lib/server/auth), never the raw token
 	userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
 	expiresAt: integer('expires_at', { mode: 'timestamp' }).notNull()
 });
