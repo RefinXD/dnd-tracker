@@ -12,18 +12,32 @@ function arg(name: string): string | undefined {
 	return i > -1 ? process.argv[i + 1] : undefined;
 }
 
-function askHidden(question: string): Promise<string> {
-	return new Promise((resolve) => {
-		const rl = createInterface({ input: process.stdin, output: process.stdout, terminal: true });
-		const out = rl as unknown as { _writeToOutput: (s: string) => void; output: NodeJS.WritableStream };
-		out._writeToOutput = (s: string) => {
-			if (s.includes(question)) out.output.write(s);
-			else if (s.includes('\n') || s.includes('\r')) out.output.write('\n');
+/** Asks each question in turn on one readline interface, without echoing what's typed. */
+function askHidden(questions: string[]): Promise<string[]> {
+	const rl = createInterface({ input: process.stdin, output: process.stdout, terminal: process.stdin.isTTY ?? false });
+	const out = rl as unknown as { _writeToOutput: (s: string) => void; output: NodeJS.WritableStream };
+	let prompt = '';
+	out._writeToOutput = (s: string) => {
+		if (s.includes(prompt)) out.output.write(prompt);
+		else if (s.includes('\n') || s.includes('\r')) out.output.write('\n');
+	};
+	const answers: string[] = [];
+	return new Promise((resolve, reject) => {
+		const next = () => {
+			if (answers.length === questions.length) {
+				rl.close();
+				return resolve(answers);
+			}
+			prompt = questions[answers.length];
+			rl.question(prompt, (answer) => {
+				answers.push(answer);
+				next();
+			});
 		};
-		rl.question(question, (answer) => {
-			rl.close();
-			resolve(answer);
+		rl.on('close', () => {
+			if (answers.length < questions.length) reject(new Error('Input ended before both passwords were entered.'));
 		});
+		next();
 	});
 }
 
@@ -34,8 +48,7 @@ async function main() {
 		console.error('Usage: npm run create-dm -- --email you@example.com --name "Your name"');
 		process.exit(1);
 	}
-	const password = await askHidden('Password for the DM account: ');
-	const confirm = await askHidden('Same password again: ');
+	const [password, confirm] = await askHidden(['Password for the DM account: ', 'Same password again: ']);
 	const problem = passwordProblem(password, confirm);
 	if (problem) {
 		console.error(problem);
