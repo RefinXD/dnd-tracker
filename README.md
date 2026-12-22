@@ -16,8 +16,18 @@ The full spec is in the "Campaign character platform spec" doc.
 | Party list and read-only character sheet | `src/routes/` |
 | Docker Compose: app, Caddy (HTTPS), nightly backups, Cloudflare Tunnel profile | `docker-compose.yml` |
 
-Login, the content-library forms, the builder, approvals and level-ups come in slices 2–6 (see the spec's build plan).
-Until slice 2 adds Discord login, **don't expose the app to the internet**; run it locally.
+## What's in slice 2
+
+| Part | Where |
+| --- | --- |
+| Email and password sign-in, invite-only | `src/routes/login/`, `src/routes/invite/`, `src/lib/server/auth/` |
+| Login rules (passwords, invites, wrong-guess limit), 13 tests | `src/lib/server/auth/core.ts`, `auth.test.ts` |
+| Sessions: HTTP-only, SameSite=Lax cookie, 30 days, server-side table | `src/lib/server/auth/store.ts`, `src/hooks.server.ts` |
+| Every page needs sign-in; `/admin` is DM-only | `src/hooks.server.ts` |
+| DM's Players page: invite links, password reset links, remove players | `src/routes/admin/`, `src/routes/reset/` |
+| DM account from the command line | `scripts/create-dm.ts` |
+
+The content-library forms, the builder, approvals and level-ups come in slices 3–6 (see the spec's build plan).
 
 ## Run it locally
 
@@ -25,17 +35,58 @@ Needs Node 22.6 or newer.
 
 ```sh
 npm install
-cp .env.example .env          # defaults are fine for local use
-npm run test:rules            # rules engine tests, no database needed
+cp .env.example .env          # then set SESSION_SECRET (see "Sign-in" below)
+npm test                      # rules engine + login rules tests, no database needed
 npm run db:generate           # creates ./drizzle migrations from the schema (commit this folder)
 npm run db:migrate            # creates ./data/ledger.db
 npm run seed                  # SRD content + one sample character
+npm run create-dm -- --email you@example.com --name "Your name"   # asks for your password
 npm run dev                   # http://localhost:5173
 ```
+
+Open the app and sign in with the email and password you gave `create-dm`.
 
 `npm run seed` downloads the SRD JSON from GitHub. If 5e-database has moved its files, set `SRD_BASE_URL` in `.env` to
 the raw folder that holds `5e-SRD-Spells.json`. Re-running the seed updates SRD rows and never touches your own entries
 or characters. Use `npm run seed:no-sample` to skip the sample character.
+
+## Sign-in
+
+1. Set `SESSION_SECRET` in `.env` to a long random string. This works anywhere Node is installed, PowerShell included:
+   `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`
+2. Create your DM account: `npm run create-dm -- --email you@example.com --name "Your name"`. It asks for the
+   password twice without showing it. Run it again with the same email any time to set a new DM password.
+3. Restart the app. The login page lists any setting that's still missing.
+
+No email service is needed: invites and password resets are links you send to players yourself.
+
+### Inviting players
+
+Open **Players** in the header (DM only) and choose **Create invite link**. Send the link to one player privately. On
+that page they choose their name, email and password, and the link stops working. Links expire after 7 days, and unused
+ones can be revoked on the same page.
+
+### Forgotten passwords
+
+On **Players**, choose **Reset password** next to the player and send them the link. It works once, for 24 hours. Setting
+a new password signs them out everywhere else. Making a new link cancels the old one.
+
+### Removing a player
+
+**Remove** signs a player out and deletes their account. Their characters stay in the party without an owner, and a new
+invite lets them back in.
+
+### How login is kept safe
+
+- Passwords are hashed with scrypt (built into Node, so there's no native package to build), each with its own salt.
+- After 5 wrong passwords for one email, or 20 from one address, sign-in pauses for 15 minutes. Behind Caddy the app
+  reads the visitor's address from `X-Forwarded-For` (set in `docker-compose.yml`); behind Cloudflare Tunnel, set
+  `ADDRESS_HEADER=CF-Connecting-IP` in `.env`.
+- The cookie holds a random 256-bit token. The `sessions`, `invites` and `password_resets` tables only hold an HMAC of
+  each token, keyed with `SESSION_SECRET`, so a copied database (or backup) can't be used to sign in or open a link.
+- A wrong email and a wrong password get the same message and take about the same time, so the login form doesn't
+  reveal who has an account.
+- Sign-in, sign-up and sign-out are form posts covered by SvelteKit's built-in origin check.
 
 ## How the rules engine works
 
@@ -53,6 +104,7 @@ or characters. Use `npm run seed:no-sample` to skip the sample character.
 1. Point a DNS name at the VPS, then set `DOMAIN` and the other values in `.env`.
 2. `docker compose up -d --build`
 3. Seed once: `docker compose exec app npx tsx scripts/seed.ts --no-sample`
+4. Create your DM account: `docker compose exec app npx tsx scripts/create-dm.ts --email you@example.com --name "Your name"`
 
 Backups land in `./backups` nightly (newest 14 kept). Copy them off the machine as well.
 

@@ -12,12 +12,15 @@
 		"preview": "vite preview",
 		"start": "node build",
 		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
+		"test": "node --test --experimental-strip-types --no-warnings src/lib/rules/*.test.ts src/lib/server/auth/*.test.ts",
 		"test:rules": "node --test --experimental-strip-types --no-warnings src/lib/rules/*.test.ts",
+		"test:auth": "node --test --experimental-strip-types --no-warnings src/lib/server/auth/*.test.ts",
 		"db:push": "drizzle-kit push",
 		"db:generate": "drizzle-kit generate",
 		"db:migrate": "tsx scripts/migrate.ts",
 		"seed": "tsx scripts/seed.ts",
-		"seed:no-sample": "tsx scripts/seed.ts --no-sample"
+		"seed:no-sample": "tsx scripts/seed.ts --no-sample",
+		"create-dm": "tsx scripts/create-dm.ts"
 	},
 	"dependencies": {
 		"better-sqlite3": "^12.2.0",
