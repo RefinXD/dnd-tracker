@@ -1,7 +1,7 @@
 import { redirect } from '@sveltejs/kit';
-import { SESSION_COOKIE } from '$lib/server/auth/core.ts';
-import { authConfig } from '$lib/server/auth/config.ts';
-import { deleteSession } from '$lib/server/auth/store.ts';
+import { SESSION_COOKIE } from '#lib/server/auth/core.ts';
+import { authConfig } from '#lib/server/auth/config.ts';
+import { deleteSession } from '#lib/server/auth/store.ts';
 import type { RequestHandler } from './$types';
 
 // POST only, so a link or image elsewhere can't sign someone out. SvelteKit's origin check covers the form post.

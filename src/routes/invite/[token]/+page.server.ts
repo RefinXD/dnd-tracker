@@ -1,8 +1,8 @@
 import { fail, redirect } from '@sveltejs/kit';
-import { LINK_ERRORS, cleanName, linkState, normalizeEmail, passwordProblem } from '$lib/server/auth/core.ts';
-import { requireConfig, signIn } from '$lib/server/auth/config.ts';
-import { findInvite, signup } from '$lib/server/auth/store.ts';
-import { CAMPAIGN_ID } from '$lib/server/content.ts';
+import { LINK_ERRORS, cleanName, linkState, normalizeEmail, passwordProblem } from '#lib/server/auth/core.ts';
+import { requireConfig, signIn } from '#lib/server/auth/config.ts';
+import { findInvite, signup } from '#lib/server/auth/store.ts';
+import { CAMPAIGN_ID } from '#lib/server/content.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 // A one-time invite link from the DM: the player picks a name, email and password, and is signed in.

@@ -1,7 +1,7 @@
 import { fail, redirect } from '@sveltejs/kit';
-import { LOCKOUT_MINUTES, emailThrottle, ipThrottle, normalizeEmail } from '$lib/server/auth/core.ts';
-import { missingSettings, requireConfig, signIn } from '$lib/server/auth/config.ts';
-import { checkPassword } from '$lib/server/auth/store.ts';
+import { LOCKOUT_MINUTES, emailThrottle, ipThrottle, normalizeEmail } from '#lib/server/auth/core.ts';
+import { missingSettings, requireConfig, signIn } from '#lib/server/auth/config.ts';
+import { checkPassword } from '#lib/server/auth/store.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load = (({ locals }) => {

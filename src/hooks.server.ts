@@ -1,7 +1,8 @@
-import { error, redirect, type Handle } from '@sveltejs/kit';
-import { SESSION_COOKIE } from '$lib/server/auth/core.ts';
-import { authConfig } from '$lib/server/auth/config.ts';
-import { validateSession } from '$lib/server/auth/store.ts';
+import { error, redirect } from '@sveltejs/kit';
+import type { Handle } from '@sveltejs/kit/hooks';
+import { SESSION_COOKIE } from '#lib/server/auth/core.ts';
+import { authConfig } from '#lib/server/auth/config.ts';
+import { validateSession } from '#lib/server/auth/store.ts';
 
 // Pages anyone can open. Everything else needs a signed-in account.
 const PUBLIC = [/^\/login\/?$/, /^\/invite\//, /^\/reset\//];

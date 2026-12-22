@@ -1,7 +1,7 @@
 import { fail, redirect } from '@sveltejs/kit';
-import { LINK_ERRORS, linkState, passwordProblem } from '$lib/server/auth/core.ts';
-import { requireConfig, signIn } from '$lib/server/auth/config.ts';
-import { findReset, useReset } from '$lib/server/auth/store.ts';
+import { LINK_ERRORS, linkState, passwordProblem } from '#lib/server/auth/core.ts';
+import { requireConfig, signIn } from '#lib/server/auth/config.ts';
+import { findReset, useReset } from '#lib/server/auth/store.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 // A one-time reset link from the DM: the player sets a new password and is signed in; other sessions end.

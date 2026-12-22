@@ -1,8 +1,8 @@
 import { error } from '@sveltejs/kit';
 import { eq } from 'drizzle-orm';
-import { db, schema } from '$lib/server/db/index.ts';
-import { loadContent } from '$lib/server/content.ts';
-import { ABILITIES, ABILITY_NAMES, CLASSES, checkBuild, computeSheet } from '$lib/rules/index.ts';
+import { db, schema } from '#lib/server/db/index.ts';
+import { loadContent } from '#lib/server/content.ts';
+import { ABILITIES, ABILITY_NAMES, CLASSES, checkBuild, computeSheet } from '#lib/rules/index.ts';
 import type { PageServerLoad } from './$types';
 
 export const load = (({ params }) => {

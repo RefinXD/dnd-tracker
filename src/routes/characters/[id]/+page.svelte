@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { ABILITIES, ABILITY_NAMES } from '$lib/rules/data.ts';
+	import { ABILITIES, ABILITY_NAMES } from '#lib/rules/data.ts';
 	let { data } = $props();
 
 	const sign = (n: number) => (n >= 0 ? `+${n}` : `${n}`);
