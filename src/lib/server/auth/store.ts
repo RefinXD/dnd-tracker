@@ -1,38 +1,49 @@
-// Database side of login: users, invites and sessions through Drizzle.
+// Database side of login: users, invites, reset links and sessions through Drizzle.
 import { and, eq, gt, isNull, lte } from 'drizzle-orm';
 import { db, schema } from '../db/index.ts';
 import {
+	InviteRace,
+	dummyHash,
+	hashPassword,
 	hashToken,
 	inviteExpiry,
 	randomToken,
-	resolveLogin,
+	resetExpiry,
 	sessionExpiry,
-	type DiscordUser,
-	type LoginResult,
-	type LoginStore,
-	type Role
+	signupWithInvite,
+	verifyPassword,
+	type Role,
+	type SignupResult,
+	type SignupStore
 } from './core.ts';
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
-function loginStore(tx: Tx): LoginStore {
-	const { users, invites, campaigns } = schema;
+// ---- Signing in ----
+
+/** The user for this email and password, or undefined. Takes about as long whether or not the email exists. */
+export async function checkPassword(email: string, password: string) {
+	const user = db.select().from(schema.users).where(eq(schema.users.email, email)).get();
+	const ok = await verifyPassword(password, user?.passwordHash ?? (await dummyHash()));
+	return ok && user ? user : undefined;
+}
+
+// ---- Joining with an invite ----
+
+function signupStore(tx: Tx): SignupStore {
+	const { users, invites } = schema;
 	return {
-		findUserByDiscordId: (discordId) =>
-			tx.select({ id: users.id, role: users.role }).from(users).where(eq(users.discordId, discordId)).get(),
 		findInvite: (tokenHash) =>
 			tx
 				.select({ campaignId: invites.campaignId, usedBy: invites.usedBy, expiresAt: invites.expiresAt })
 				.from(invites)
 				.where(eq(invites.token, tokenHash))
 				.get(),
+		emailTaken: (email) => !!tx.select({ id: users.id }).from(users).where(eq(users.email, email)).get(),
 		createUser(u) {
 			const id = crypto.randomUUID();
 			tx.insert(users).values({ id, ...u }).run();
 			return id;
-		},
-		updateUser(id, patch) {
-			tx.update(users).set(patch).where(eq(users.id, id)).run();
 		},
 		claimInvite(tokenHash, userId) {
 			const r = tx
@@ -41,30 +52,43 @@ function loginStore(tx: Tx): LoginStore {
 				.where(and(eq(invites.token, tokenHash), isNull(invites.usedBy)))
 				.run();
 			return r.changes === 1;
-		},
-		ensureCampaign(campaignId) {
-			tx.insert(campaigns)
-				.values({ id: campaignId, name: 'Main campaign', options: { multiclassing: true, feats: true, customOrigin: true } })
-				.onConflictDoNothing()
-				.run();
 		}
 	};
 }
 
-/** Runs the login rules in one transaction. An invite lost to a simultaneous sign-in counts as used. */
-export function login(
-	who: DiscordUser,
-	opts: { dmDiscordId: string; campaignId: string; inviteToken?: string; secret: string; now?: Date }
-): LoginResult {
-	const inviteHash = opts.inviteToken ? hashToken(opts.inviteToken, opts.secret) : undefined;
+export async function signup(input: { inviteToken: string; email: string; password: string; name: string; campaignId: string; secret: string }): Promise<SignupResult> {
+	const passwordHash = await hashPassword(input.password);
+	const inviteHash = hashToken(input.inviteToken, input.secret);
 	try {
 		return db.transaction((tx) =>
-			resolveLogin(loginStore(tx), who, { dmDiscordId: opts.dmDiscordId, campaignId: opts.campaignId, inviteHash, now: opts.now ?? new Date() })
+			signupWithInvite(signupStore(tx), { inviteHash, email: input.email, passwordHash, name: input.name, campaignId: input.campaignId, now: new Date() })
 		);
 	} catch (e) {
-		if (e instanceof Error && e.message.startsWith('Invite was claimed')) return { ok: false, reason: 'invite-used' };
+		if (e instanceof InviteRace) return { ok: false, reason: 'invite-used' };
 		throw e;
 	}
+}
+
+// ---- The DM's account (scripts/create-dm.ts) ----
+
+/** Creates the DM, or resets the password of an existing account with that email and makes it the DM. */
+export async function upsertDm(input: { email: string; password: string; name: string; campaignId: string }): Promise<'created' | 'updated'> {
+	const passwordHash = await hashPassword(input.password);
+	const { users, sessions, campaigns } = schema;
+	return db.transaction((tx) => {
+		tx.insert(campaigns)
+			.values({ id: input.campaignId, name: 'Main campaign', options: { multiclassing: true, feats: true, customOrigin: true } })
+			.onConflictDoNothing()
+			.run();
+		const existing = tx.select().from(users).where(eq(users.email, input.email)).get();
+		if (existing) {
+			tx.update(users).set({ passwordHash, role: 'dm', name: input.name }).where(eq(users.id, existing.id)).run();
+			tx.delete(sessions).where(eq(sessions.userId, existing.id)).run();
+			return 'updated' as const;
+		}
+		tx.insert(users).values({ id: crypto.randomUUID(), campaignId: input.campaignId, email: input.email, passwordHash, name: input.name, role: 'dm' }).run();
+		return 'created' as const;
+	});
 }
 
 // ---- Sessions: the cookie holds a random token; the table holds only its HMAC. ----
@@ -72,6 +96,7 @@ export function login(
 export function createSession(userId: string, secret: string, now = new Date()) {
 	const token = randomToken();
 	const expiresAt = sessionExpiry(now);
+	db.delete(schema.sessions).where(lte(schema.sessions.expiresAt, now)).run(); // tidy up old ones
 	db.insert(schema.sessions).values({ id: hashToken(token, secret), userId, expiresAt }).run();
 	return { token, expiresAt };
 }
@@ -96,19 +121,14 @@ export function validateSession(token: string, secret: string, now = new Date())
 		deleteSession(token, secret);
 		return undefined;
 	}
-	const { expiresAt: _, ...user } = row;
-	return user;
+	return { id: row.id, name: row.name, role: row.role, campaignId: row.campaignId };
 }
 
 export function deleteSession(token: string, secret: string) {
 	db.delete(schema.sessions).where(eq(schema.sessions.id, hashToken(token, secret))).run();
 }
 
-export function deleteExpiredSessions(now = new Date()) {
-	db.delete(schema.sessions).where(lte(schema.sessions.expiresAt, now)).run();
-}
-
-// ---- Invites and players, for the DM's admin page. ----
+// ---- Invites, for the DM's Players page ----
 
 export function createInvite(campaignId: string, createdBy: string, secret: string, now = new Date()) {
 	const token = randomToken();
@@ -137,10 +157,54 @@ export function revokeInvite(campaignId: string, tokenHash: string) {
 	db.delete(invites).where(and(eq(invites.campaignId, campaignId), eq(invites.token, tokenHash), isNull(invites.usedBy))).run();
 }
 
+// ---- Password reset links: the DM makes one and sends it privately; no email service needed. ----
+
+/** A new reset link for a player in this campaign. Any older link for them stops working. */
+export function createReset(campaignId: string, userId: string, secret: string, now = new Date()) {
+	const { users, passwordResets } = schema;
+	const user = db.select().from(users).where(and(eq(users.id, userId), eq(users.campaignId, campaignId))).get();
+	if (!user) return undefined;
+	const token = randomToken();
+	const expiresAt = resetExpiry(now);
+	db.transaction((tx) => {
+		tx.delete(passwordResets).where(eq(passwordResets.userId, userId)).run();
+		tx.insert(passwordResets).values({ token: hashToken(token, secret), userId, expiresAt }).run();
+	});
+	return { token, expiresAt, name: user.name };
+}
+
+/** Looks a reset link up by the raw token, with the name of the player it's for. */
+export function findReset(token: string, secret: string) {
+	const { users, passwordResets } = schema;
+	return db
+		.select({ userId: passwordResets.userId, expiresAt: passwordResets.expiresAt, name: users.name })
+		.from(passwordResets)
+		.innerJoin(users, eq(passwordResets.userId, users.id))
+		.where(eq(passwordResets.token, hashToken(token, secret)))
+		.get();
+}
+
+/** Sets the new password, uses up the link and signs the player out everywhere else. Returns the user id, or undefined if the link is used up or expired. */
+export async function useReset(token: string, password: string, secret: string, now = new Date()): Promise<string | undefined> {
+	const passwordHash = await hashPassword(password);
+	const { users, sessions, passwordResets } = schema;
+	const tokenHash = hashToken(token, secret);
+	return db.transaction((tx) => {
+		const link = tx.select().from(passwordResets).where(eq(passwordResets.token, tokenHash)).get();
+		if (!link || link.expiresAt.getTime() <= now.getTime()) return undefined;
+		tx.delete(passwordResets).where(eq(passwordResets.token, tokenHash)).run();
+		tx.update(users).set({ passwordHash }).where(eq(users.id, link.userId)).run();
+		tx.delete(sessions).where(eq(sessions.userId, link.userId)).run();
+		return link.userId;
+	});
+}
+
+// ---- Players, for the DM's Players page ----
+
 export function listUsers(campaignId: string) {
 	const { users } = schema;
 	return db
-		.select({ id: users.id, name: users.name, role: users.role, discordId: users.discordId, createdAt: users.createdAt })
+		.select({ id: users.id, name: users.name, email: users.email, role: users.role, createdAt: users.createdAt })
 		.from(users)
 		.where(eq(users.campaignId, campaignId))
 		.all();
@@ -160,7 +224,7 @@ export function removePlayer(campaignId: string, userId: string): boolean {
 		tx.delete(invites).where(eq(invites.usedBy, userId)).run(); // a used link must never work again
 		tx.update(characters).set({ ownerId: null }).where(eq(characters.ownerId, userId)).run();
 		tx.update(entries).set({ suggestedBy: null }).where(eq(entries.suggestedBy, userId)).run();
-		tx.delete(users).where(eq(users.id, userId)).run();
+		tx.delete(users).where(eq(users.id, userId)).run(); // reset links go with it (ON DELETE CASCADE)
 		return true;
 	});
 }

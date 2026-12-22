@@ -8,6 +8,10 @@ services:
     environment:
       DATABASE_PATH: /data/ledger.db
       ORIGIN: https://${DOMAIN}
+      # Real visitor IPs for the wrong-password limit. Caddy sends X-Forwarded-For; behind Cloudflare Tunnel
+      # set ADDRESS_HEADER=CF-Connecting-IP and XFF_DEPTH is ignored.
+      ADDRESS_HEADER: ${ADDRESS_HEADER:-X-Forwarded-For}
+      XFF_DEPTH: ${XFF_DEPTH:-1}
     volumes:
       - ./data:/data
     expose:

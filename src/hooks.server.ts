@@ -3,8 +3,8 @@ import { SESSION_COOKIE } from '$lib/server/auth/core.ts';
 import { authConfig } from '$lib/server/auth/config.ts';
 import { validateSession } from '$lib/server/auth/store.ts';
 
-// Pages anyone can open. Everything else needs a signed-in, invited Discord account.
-const PUBLIC = [/^\/login\/?$/, /^\/auth\//, /^\/invite\//];
+// Pages anyone can open. Everything else needs a signed-in account.
+const PUBLIC = [/^\/login\/?$/, /^\/invite\//, /^\/reset\//];
 
 export const handle: Handle = async ({ event, resolve }) => {
 	const token = event.cookies.get(SESSION_COOKIE);

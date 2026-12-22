@@ -1,9 +1,9 @@
 import { error, fail } from '@sveltejs/kit';
 import { requireConfig } from '$lib/server/auth/config.ts';
-import { createInvite, listUsers, openInvites, removePlayer, revokeInvite } from '$lib/server/auth/store.ts';
+import { createInvite, createReset, listUsers, openInvites, removePlayer, revokeInvite } from '$lib/server/auth/store.ts';
 import type { Actions, PageServerLoad } from './$types';
 
-// The DM's page: invite players, revoke unused links, remove players. src/hooks.server.ts already keeps others out.
+// The DM's page: invite players, revoke unused links, make password reset links, remove players. src/hooks.server.ts already keeps others out.
 function dm(locals: App.Locals) {
 	if (locals.user?.role !== 'dm') error(403, 'Only the DM can do this.');
 	return locals.user;
@@ -28,6 +28,14 @@ export const actions = {
 		if (typeof id !== 'string' || !id) return fail(400, { problem: 'Missing invite.' });
 		revokeInvite(me.campaignId, id);
 		return { revoked: true };
+	},
+	reset: async ({ locals, request, url }) => {
+		const me = dm(locals);
+		const id = (await request.formData()).get('userId');
+		if (typeof id !== 'string' || !id) return fail(400, { problem: 'Missing player.' });
+		const link = createReset(me.campaignId, id, requireConfig().sessionSecret);
+		if (!link) return fail(400, { problem: "That player couldn't be found." });
+		return { resetUrl: `${url.origin}/reset/${link.token}`, resetFor: link.name, expiresAt: link.expiresAt };
 	},
 	remove: async ({ locals, request }) => {
 		const me = dm(locals);

@@ -20,11 +20,12 @@ The full spec is in the "Campaign character platform spec" doc.
 
 | Part | Where |
 | --- | --- |
-| Discord login (OAuth2, `identify` scope only), invite-only | `src/routes/auth/`, `src/lib/server/auth/` |
-| Login rules (DM bootstrap, invites, returning players), 14 tests | `src/lib/server/auth/core.ts`, `auth.test.ts` |
+| Email and password sign-in, invite-only | `src/routes/login/`, `src/routes/invite/`, `src/lib/server/auth/` |
+| Login rules (passwords, invites, wrong-guess limit), 13 tests | `src/lib/server/auth/core.ts`, `auth.test.ts` |
 | Sessions: HTTP-only, SameSite=Lax cookie, 30 days, server-side table | `src/lib/server/auth/store.ts`, `src/hooks.server.ts` |
 | Every page needs sign-in; `/admin` is DM-only | `src/hooks.server.ts` |
-| DM's Players page: create one-time invite links, revoke them, remove players | `src/routes/admin/` |
+| DM's Players page: invite links, password reset links, remove players | `src/routes/admin/`, `src/routes/reset/` |
+| DM account from the command line | `scripts/create-dm.ts` |
 
 The content-library forms, the builder, approvals and level-ups come in slices 3–6 (see the spec's build plan).
 
@@ -34,52 +35,58 @@ Needs Node 22.6 or newer.
 
 ```sh
 npm install
-cp .env.example .env          # then fill in the Discord values (next section)
+cp .env.example .env          # then set SESSION_SECRET (see "Sign-in" below)
 npm test                      # rules engine + login rules tests, no database needed
 npm run db:generate           # creates ./drizzle migrations from the schema (commit this folder)
 npm run db:migrate            # creates ./data/ledger.db
 npm run seed                  # SRD content + one sample character
+npm run create-dm -- --email you@example.com --name "Your name"   # asks for your password
 npm run dev                   # http://localhost:5173
 ```
 
-Open the app, choose **Sign in with Discord**, and sign in with the account in `DM_DISCORD_ID`: it becomes the DM.
+Open the app and sign in with the email and password you gave `create-dm`.
 
 `npm run seed` downloads the SRD JSON from GitHub. If 5e-database has moved its files, set `SRD_BASE_URL` in `.env` to
 the raw folder that holds `5e-SRD-Spells.json`. Re-running the seed updates SRD rows and never touches your own entries
 or characters. Use `npm run seed:no-sample` to skip the sample character.
 
-## Set up Discord login
+## Sign-in
 
-1. Go to https://discord.com/developers/applications and choose **New Application** (any name, such as "Party ledger").
-2. Open **OAuth2**. Copy the **Client ID** into `DISCORD_CLIENT_ID`, then **Reset Secret** and copy it into
-   `DISCORD_CLIENT_SECRET`. Keep the secret out of git and chat; `.env` is already in `.gitignore`.
-3. Under **Redirects**, add every address you'll sign in from, each ending in `/auth/discord/callback`:
-   - local: `http://localhost:5173/auth/discord/callback`
-   - VPS: `https://YOUR_DOMAIN/auth/discord/callback` (the same domain as `DOMAIN` in `.env`)
-
-   Discord needs an exact match, so open the app at the same address (for example `localhost`, not `127.0.0.1`).
-4. In Discord itself, turn on **User Settings > Advanced > Developer Mode**, right-click your own name and choose
-   **Copy User ID**. Put that number in `DM_DISCORD_ID`.
-5. Set `SESSION_SECRET` to a long random string. This works anywhere Node is installed, PowerShell included:
+1. Set `SESSION_SECRET` in `.env` to a long random string. This works anywhere Node is installed, PowerShell included:
    `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`
-6. Restart the app. The login page lists any value that's still missing.
+2. Create your DM account: `npm run create-dm -- --email you@example.com --name "Your name"`. It asks for the
+   password twice without showing it. Run it again with the same email any time to set a new DM password.
+3. Restart the app. The login page lists any setting that's still missing.
 
-No bot, no server permissions and no other scopes are needed.
+No email service is needed: invites and password resets are links you send to players yourself.
 
 ### Inviting players
 
-Open **Players** in the header (DM only) and choose **Create invite link**. Send the link to one player privately. When
-they open it and sign in with Discord, that Discord account joins as a player and the link stops working. Links expire
-after 7 days, and unused ones can be revoked on the same page. **Remove** signs a player out and deletes their account;
-their characters stay in the party without an owner, and a new invite lets them back in.
+Open **Players** in the header (DM only) and choose **Create invite link**. Send the link to one player privately. On
+that page they choose their name, email and password, and the link stops working. Links expire after 7 days, and unused
+ones can be revoked on the same page.
+
+### Forgotten passwords
+
+On **Players**, choose **Reset password** next to the player and send them the link. It works once, for 24 hours. Setting
+a new password signs them out everywhere else. Making a new link cancels the old one.
+
+### Removing a player
+
+**Remove** signs a player out and deletes their account. Their characters stay in the party without an owner, and a new
+invite lets them back in.
 
 ### How login is kept safe
 
-- The cookie holds a random 256-bit token. The `sessions` and `invites` tables only hold an HMAC of each token, keyed
-  with `SESSION_SECRET`, so a copied database (or backup) can't be used to sign in or redeem an invite.
-- The OAuth `state` value is checked against a short-lived cookie, so a sign-in can't be started from another site.
-- The Discord access token is only used to read your user ID and name, then revoked straight away.
-- Sign-out is a POST, covered by SvelteKit's built-in origin check.
+- Passwords are hashed with scrypt (built into Node, so there's no native package to build), each with its own salt.
+- After 5 wrong passwords for one email, or 20 from one address, sign-in pauses for 15 minutes. Behind Caddy the app
+  reads the visitor's address from `X-Forwarded-For` (set in `docker-compose.yml`); behind Cloudflare Tunnel, set
+  `ADDRESS_HEADER=CF-Connecting-IP` in `.env`.
+- The cookie holds a random 256-bit token. The `sessions`, `invites` and `password_resets` tables only hold an HMAC of
+  each token, keyed with `SESSION_SECRET`, so a copied database (or backup) can't be used to sign in or open a link.
+- A wrong email and a wrong password get the same message and take about the same time, so the login form doesn't
+  reveal who has an account.
+- Sign-in, sign-up and sign-out are form posts covered by SvelteKit's built-in origin check.
 
 ## How the rules engine works
 
@@ -94,10 +101,10 @@ their characters stay in the party without an owner, and a new invite lets them 
 
 ## Deploy (VPS now)
 
-1. Point a DNS name at the VPS, then set `DOMAIN` and the other values in `.env`, and add
-   `https://DOMAIN/auth/discord/callback` as a redirect in the Discord application.
+1. Point a DNS name at the VPS, then set `DOMAIN` and the other values in `.env`.
 2. `docker compose up -d --build`
 3. Seed once: `docker compose exec app npx tsx scripts/seed.ts --no-sample`
+4. Create your DM account: `docker compose exec app npx tsx scripts/create-dm.ts --email you@example.com --name "Your name"`
 
 Backups land in `./backups` nightly (newest 14 kept). Copy them off the machine as well.
 

@@ -24,12 +24,13 @@ export const users = sqliteTable(
 	{
 		id: text('id').primaryKey(),
 		campaignId: text('campaign_id').notNull().references(() => campaigns.id),
-		discordId: text('discord_id').notNull(),
+		email: text('email').notNull(), // stored lower-cased
+		passwordHash: text('password_hash').notNull(), // scrypt, see src/lib/server/auth/core.ts
 		name: text('name').notNull(),
 		role: text('role', { enum: ['dm', 'player'] }).notNull().default('player'),
 		createdAt: created()
 	},
-	(t) => [uniqueIndex('users_discord').on(t.discordId)]
+	(t) => [uniqueIndex('users_email').on(t.email)]
 );
 
 export const invites = sqliteTable('invites', {
@@ -37,6 +38,14 @@ export const invites = sqliteTable('invites', {
 	campaignId: text('campaign_id').notNull().references(() => campaigns.id),
 	createdBy: text('created_by').notNull().references(() => users.id),
 	usedBy: text('used_by').references(() => users.id),
+	expiresAt: integer('expires_at', { mode: 'timestamp' }).notNull(),
+	createdAt: created()
+});
+
+/** One-time links the DM makes for a player who forgot their password. */
+export const passwordResets = sqliteTable('password_resets', {
+	token: text('token').primaryKey(), // HMAC of the link's token, never the token itself
+	userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
 	expiresAt: integer('expires_at', { mode: 'timestamp' }).notNull(),
 	createdAt: created()
 });

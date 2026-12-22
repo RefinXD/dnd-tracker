@@ -15,7 +15,7 @@
 
 <section class="card block">
 	<h2>Invite a player</h2>
-	<p class="mut">Each link works once, for one Discord account, and expires after 7 days. Send it to the player privately.</p>
+	<p class="mut">Each link works once, for one player, and expires after 7 days. Send it to the player privately.</p>
 	<form method="POST" action="?/invite" use:enhance={() => { copied = false; return async ({ update }) => update({ reset: false }); }}>
 		<button class="primary">Create invite link</button>
 	</form>
@@ -32,16 +32,32 @@
 
 <section class="card block">
 	<h2>In the party</h2>
+	{#if form && 'resetUrl' in form && form.resetUrl}
+		{@const link = form.resetUrl}
+		<p>Password reset link for <strong>{form.resetFor}</strong>. Send it to them privately; it works once, for 24 hours.</p>
+		<div class="link">
+			<code>{link}</code>
+			<button type="button" onclick={() => copy(link)}>{copied ? 'Copied' : 'Copy'}</button>
+		</div>
+	{/if}
 	<ul class="rows">
 		{#each data.users as u (u.id)}
 			<li>
-				<span><strong>{u.name}</strong> {#if u.role === 'dm'}<span class="tag">DM</span>{/if}</span>
+				<span><strong>{u.name}</strong> {#if u.role === 'dm'}<span class="tag">DM</span>{/if} <span class="mut">{u.email}</span></span>
 				<span class="mut">joined {when(u.createdAt)}</span>
 				{#if u.role === 'player'}
+					<span class="acts">
+					<form method="POST" action="?/reset" use:enhance={() => { copied = false; return async ({ update }) => update({ reset: false }); }}>
+						<input type="hidden" name="userId" value={u.id} />
+						<button class="quiet">Reset password</button>
+					</form>
 					<form method="POST" action="?/remove" use:enhance={({ cancel }) => { if (!confirm(`Remove ${u.name}? They're signed out, and their characters stay in the party without an owner.`)) cancel(); }}>
 						<input type="hidden" name="userId" value={u.id} />
 						<button class="quiet">Remove</button>
 					</form>
+					</span>
+				{:else}
+					<span class="mut small">password: <code>npm run create-dm</code></span>
 				{/if}
 			</li>
 		{/each}
@@ -79,5 +95,7 @@
 	.rows { list-style: none; margin: 0; padding: 0; display: grid; }
 	.rows li { display: grid; grid-template-columns: 1fr auto auto; gap: 12px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
 	.rows li:first-child { border-top: 0; }
+	.acts { display: flex; gap: 8px; }
+	.small { font-size: 14px; }
 	.bad { color: var(--bad); }
 </style>

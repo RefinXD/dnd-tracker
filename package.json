@@ -19,7 +19,8 @@
 		"db:generate": "drizzle-kit generate",
 		"db:migrate": "tsx scripts/migrate.ts",
 		"seed": "tsx scripts/seed.ts",
-		"seed:no-sample": "tsx scripts/seed.ts --no-sample"
+		"seed:no-sample": "tsx scripts/seed.ts --no-sample",
+		"create-dm": "tsx scripts/create-dm.ts"
 	},
 	"dependencies": {
 		"better-sqlite3": "^12.2.0",
