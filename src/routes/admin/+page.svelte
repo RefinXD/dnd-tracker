@@ -16,11 +16,11 @@
 <section class="card block">
 	<h2>Invite a player</h2>
 	<p class="mut">Each link works once, for one player, and expires after 7 days. Send it to the player privately.</p>
-	<form method="POST" action="?/invite" use:enhance={() => { copied = false; return async ({ update }) => update({ reset: false }); }}>
+	<form method="POST" action="?/invite" {@attach enhance(() => { copied = false; return async ({ update }) => update({ reset: false }); })}>
 		<button class="primary">Create invite link</button>
 	</form>
 	{#if form && 'inviteUrl' in form && form.inviteUrl}
-		{@const link = form.inviteUrl}
+		{const link = $derived(form.inviteUrl)}
 		<div class="link">
 			<code>{link}</code>
 			<button type="button" onclick={() => copy(link)}>{copied ? 'Copied' : 'Copy'}</button>
@@ -33,7 +33,7 @@
 <section class="card block">
 	<h2>In the party</h2>
 	{#if form && 'resetUrl' in form && form.resetUrl}
-		{@const link = form.resetUrl}
+		{const link = $derived(form.resetUrl)}
 		<p>Password reset link for <strong>{form.resetFor}</strong>. Send it to them privately; it works once, for 24 hours.</p>
 		<div class="link">
 			<code>{link}</code>
@@ -47,11 +47,11 @@
 				<span class="mut">joined {when(u.createdAt)}</span>
 				{#if u.role === 'player'}
 					<span class="acts">
-					<form method="POST" action="?/reset" use:enhance={() => { copied = false; return async ({ update }) => update({ reset: false }); }}>
+					<form method="POST" action="?/reset" {@attach enhance(() => { copied = false; return async ({ update }) => update({ reset: false }); })}>
 						<input type="hidden" name="userId" value={u.id} />
 						<button class="quiet">Reset password</button>
 					</form>
-					<form method="POST" action="?/remove" use:enhance={({ cancel }) => { if (!confirm(`Remove ${u.name}? They're signed out, and their characters stay in the party without an owner.`)) cancel(); }}>
+					<form method="POST" action="?/remove" {@attach enhance(({ cancel }) => { if (!confirm(`Remove ${u.name}? They're signed out, and their characters stay in the party without an owner.`)) cancel(); })}>
 						<input type="hidden" name="userId" value={u.id} />
 						<button class="quiet">Remove</button>
 					</form>
@@ -72,7 +72,7 @@
 				<li>
 					<span>Created {when(i.createdAt)}</span>
 					<span class="mut">expires {when(i.expiresAt)}</span>
-					<form method="POST" action="?/revoke" use:enhance>
+					<form method="POST" action="?/revoke" {@attach enhance()}>
 						<input type="hidden" name="id" value={i.id} />
 						<button class="quiet">Revoke</button>
 					</form>

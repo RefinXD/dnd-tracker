@@ -4,7 +4,7 @@ A self-hosted character platform for a 2014 5e campaign. It's the source of trut
 it checks choices against the rules, calculates the core numbers, and (from slice 5) routes every build change through
 DM approval, then produces a checklist for updating the D&D Beyond sheet so the VTT stays in sync.
 
-The full spec is in the "Campaign character platform spec" doc.
+The full spec is in [SPEC.md](SPEC.md).
 
 ## What's in slice 1
 
