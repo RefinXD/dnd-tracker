@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import {
 	InviteRace,
@@ -154,4 +155,12 @@ test('readConfig needs a SESSION_SECRET of at least 32 characters', () => {
 	assert.match(readConfig({}).missing[0], /SESSION_SECRET/);
 	assert.match(readConfig({ SESSION_SECRET: 'short' }).missing[0], /SESSION_SECRET/);
 	assert.deepEqual(readConfig({ SESSION_SECRET: 'x'.repeat(64) }), { config: { sessionSecret: 'x'.repeat(64) }, missing: [] });
+});
+
+test('pages with a private link keep it from other sites without breaking their own form', () => {
+	for (const page of ['invite', 'reset']) {
+		const text = readFileSync(new URL(`../../../routes/${page}/[token]/+page.svelte`, import.meta.url), 'utf8');
+		// 'no-referrer' makes browsers send `Origin: null` with the form, which SvelteKit refuses as cross-site.
+		assert.match(text, /<meta name="referrer" content="same-origin" \/>/, page);
+	}
 });

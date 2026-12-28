@@ -2,7 +2,7 @@
 	let { data, form } = $props();
 </script>
 
-<svelte:head><meta name="referrer" content="no-referrer" /></svelte:head>
+<svelte:head><meta name="referrer" content="same-origin" /></svelte:head>
 
 <section class="card box">
 	{#if data.state === 'ok'}

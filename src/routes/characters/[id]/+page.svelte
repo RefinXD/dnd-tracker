@@ -328,6 +328,7 @@
 	.head p { margin-top: 4px; }
 	.lvl { flex: none; display: grid; justify-items: center; padding: 8px 20px; border: 1px solid var(--rule); border-radius: 12px; }
 
+	[role='status'], [role='alert'] { margin-top: 16px; }
 	.review { display: grid; gap: 12px; margin-top: 16px; }
 	.review h2 { margin: 0; }
 	.review ul { margin: 0; padding-left: 20px; display: grid; gap: 8px; }
