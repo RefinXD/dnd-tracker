@@ -1,8 +1,9 @@
 import { error, fail, redirect } from '@sveltejs/kit';
-import { TYPE_LABELS } from '#lib/library/fields.ts';
+import { SRD_SOURCE, TYPE_LABELS } from '#lib/library/fields.ts';
 import { requireUser } from '#lib/server/auth/guard.ts';
+import { loadContent } from '#lib/server/content.ts';
 import { canEdit, formValues, parseEntry, parseNotes, toValues } from '#lib/server/library/core.ts';
-import { choices, finder, getEntry, nameTaken, saveAsDm, saveAsPlayer, sources } from '#lib/server/library/store.ts';
+import { choices, finder, getEntry, nameTaken, spellFinder, saveAsDm, saveAsPlayer, sources } from '#lib/server/library/store.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 function find(locals: App.Locals, id: string) {
@@ -15,7 +16,8 @@ function find(locals: App.Locals, id: string) {
 
 export const load = (({ locals, params }) => {
 	const { me, entry } = find(locals, params.id);
-	const values = toValues(entry);
+	const { row } = loadContent(me.campaignId);
+	const values = toValues(entry, (id) => row(id)?.name ?? id);
 	if (entry.inDdbHomebrew) values.inDdbHomebrew = ['on'];
 	return {
 		id: entry.id,
@@ -23,9 +25,10 @@ export const load = (({ locals, params }) => {
 		type: entry.type,
 		srd: entry.srd,
 		values,
-		races: entry.type === 'subrace' ? choices(me.campaignId, 'race') : [],
+		species: entry.type === 'lineage' ? choices(me.campaignId, 'species') : [],
+		originFeats: entry.type === 'background' ? choices(me.campaignId, 'feat').filter((f) => f.featKind === 'origin') : [],
 		subclasses: entry.type === 'spell' || entry.type === 'subclass-feature' ? choices(me.campaignId, 'subclass') : [],
-		sources: sources(me.campaignId).filter((s) => s !== 'SRD 5.1'),
+		sources: sources(me.campaignId).filter((s) => s !== SRD_SOURCE),
 		dm: me.role === 'dm'
 	};
 }) satisfies PageServerLoad;
@@ -41,7 +44,7 @@ export const actions = {
 			if (!notes.ok) return fail(400, { values, problems: notes.problems });
 			saveAsDm(me.campaignId, entry.id, { ...notes.value, inDdbHomebrew });
 		} else {
-			const parsed = parseEntry(entry.type, values, finder(me.campaignId));
+			const parsed = parseEntry(entry.type, values, finder(me.campaignId), spellFinder(me.campaignId));
 			if (!parsed.ok) return fail(400, { values, problems: parsed.problems });
 			if (nameTaken(me.campaignId, entry.type, parsed.value.name, entry.id))
 				return fail(400, { values, problems: [`The library already has a ${TYPE_LABELS[entry.type].toLowerCase()} called ${parsed.value.name}.`] });

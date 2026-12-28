@@ -1,28 +1,32 @@
-import { eq } from 'drizzle-orm';
-import { db, schema } from '#lib/server/db/index.ts';
-import { CAMPAIGN_ID, loadContent } from '#lib/server/content.ts';
-import { CLASSES, blocking, checkBuild, computeSheet } from '#lib/rules/index.ts';
+import { CLASSES } from '#lib/rules/index.ts';
+import type { Build } from '#lib/rules/types.ts';
+import { requireUser } from '#lib/server/auth/guard.ts';
+import { loadContent } from '#lib/server/content.ts';
+import { reviewBuild } from '#lib/server/party/core.ts';
+import { listParty } from '#lib/server/party/store.ts';
+import type { PageServerLoad } from './$types';
 
-export function load() {
-	const { lookup } = loadContent();
-	const rows = db.select().from(schema.characters).where(eq(schema.characters.campaignId, CAMPAIGN_ID)).all();
+export const load = (({ locals }) => {
+	const me = requireUser(locals);
+	const dm = me.role === 'dm';
+	const { lookup } = loadContent(me.campaignId);
+	const line = (b: Build) =>
+		[lookup(b.lineageId ?? b.speciesId)?.name ?? b.speciesId, b.classes.map((k) => `${CLASSES[k.classId]?.name ?? k.classId} ${k.level}`).join(' / ')].join(' · ');
+	const all = listParty(me.campaignId);
 
-	const party = rows.map((c) => {
-		if (!c.build) return { id: c.id, name: c.name, isSample: c.isSample, pending: true as const };
-		const sheet = computeSheet(c.build, lookup);
-		return {
-			id: c.id,
-			name: c.name,
-			isSample: c.isSample,
-			pending: false as const,
-			race: lookup(c.build.subraceId ?? c.build.raceId)?.name ?? c.build.raceId,
-			classes: c.build.classes.map((k) => `${CLASSES[k.classId]?.name ?? k.classId} ${k.level}`).join(' / '),
-			level: sheet.level,
-			hp: sheet.hp,
-			ac: sheet.ac,
-			passivePerception: sheet.passive.perception,
-			problems: blocking(checkBuild(c.build, lookup)).length
-		};
+	const party = all
+		.filter((c) => !c.draft)
+		.map(({ character: c, owner, imported }) => {
+			if (!c.build) return { id: c.id, name: c.name, isSample: c.isSample, owner, pending: true as const };
+			const { sheet, problems, toSettle } = reviewBuild(c.build, lookup, imported);
+			return { id: c.id, name: c.name, isSample: c.isSample, owner, pending: false as const, line: line(c.build), hp: sheet.hp, ac: sheet.ac, passivePerception: sheet.passive.perception, problems: problems.length, toSettle: toSettle.length };
+		});
+
+	// Drafts are for the DM only.
+	const drafts = all.flatMap(({ character: c, draft, imported }) => {
+		if (!dm || !draft) return [];
+		const r = reviewBuild(draft, lookup, imported);
+		return [{ id: c.id, name: c.name, line: line(draft), differences: r.differences.length, toSettle: r.toSettle.length, problems: r.problems.length }];
 	});
-	return { party };
-}
+	return { party, drafts, dm };
+}) satisfies PageServerLoad;

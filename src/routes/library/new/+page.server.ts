@@ -1,8 +1,8 @@
 import { fail, redirect } from '@sveltejs/kit';
-import { ADDABLE, TYPE_LABELS, type EntryType } from '#lib/library/fields.ts';
+import { ADDABLE, SRD_SOURCE, TYPE_LABELS, type EntryType } from '#lib/library/fields.ts';
 import { requireUser } from '#lib/server/auth/guard.ts';
 import { formValues, parseEntry } from '#lib/server/library/core.ts';
-import { addEntry, choices, finder, nameTaken, sources } from '#lib/server/library/store.ts';
+import { addEntry, choices, finder, nameTaken, spellFinder, sources } from '#lib/server/library/store.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 const typeFrom = (url: URL): EntryType | null => ADDABLE.find((t) => t === url.searchParams.get('type')) ?? null;
@@ -15,9 +15,10 @@ export const load = (({ locals, url }) => {
 		type,
 		label: type && TYPE_LABELS[type],
 		types: ADDABLE.map((id) => ({ id, name: TYPE_LABELS[id] })),
-		races: type === 'subrace' ? choices(me.campaignId, 'race') : [],
+		species: type === 'lineage' ? choices(me.campaignId, 'species') : [],
+		originFeats: type === 'background' ? choices(me.campaignId, 'feat').filter((f) => f.featKind === 'origin') : [],
 		subclasses: type === 'spell' || type === 'subclass-feature' ? choices(me.campaignId, 'subclass') : [],
-		sources: sources(me.campaignId).filter((s) => s !== 'SRD 5.1'),
+		sources: sources(me.campaignId).filter((s) => s !== SRD_SOURCE),
 		dm: me.role === 'dm'
 	};
 }) satisfies PageServerLoad;
@@ -28,7 +29,7 @@ export const actions = {
 		const values = formValues(await request.formData());
 		const type = typeFrom(url);
 		if (!type) return fail(400, { values, problems: ['Pick what kind of entry it is.'] });
-		const parsed = parseEntry(type, values, finder(me.campaignId));
+		const parsed = parseEntry(type, values, finder(me.campaignId), spellFinder(me.campaignId));
 		if (!parsed.ok) return fail(400, { values, problems: parsed.problems });
 		if (nameTaken(me.campaignId, type, parsed.value.name)) return fail(400, { values, problems: [`The library already has a ${TYPE_LABELS[type].toLowerCase()} called ${parsed.value.name}.`] });
 		redirect(303, `/library/${addEntry(me.campaignId, me, type, parsed.value, !!values.inDdbHomebrew)}`);

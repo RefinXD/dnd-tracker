@@ -1,7 +1,7 @@
 # Party ledger
 
-A self-hosted character platform for a 2014 5e campaign. It's the source of truth for every player character's build:
-it checks choices against the rules, calculates the core numbers, and (from slice 5) routes every build change through
+A self-hosted character platform for a 5e campaign that uses the 2024 rules. It's the source of truth for every player character's build:
+it checks choices against the rules, calculates the core numbers, and (from slice 6) routes every build change through
 DM approval, then produces a checklist for updating the D&D Beyond sheet so the VTT stays in sync.
 
 The full spec is in [SPEC.md](SPEC.md).
@@ -10,9 +10,9 @@ The full spec is in [SPEC.md](SPEC.md).
 
 | Part | Where |
 | --- | --- |
-| Rules engine: checker + calculator, 16 tests | `src/lib/rules/` |
+| Rules engine: checker + calculator | `src/lib/rules/` |
 | Database schema (all tables for v1) | `src/lib/server/db/schema.ts` |
-| SRD 5.1 seed from the open 5e-database JSON | `scripts/seed.ts` |
+| SRD seed from the open 5e-database JSON | `scripts/seed.ts` |
 | Party list and read-only character sheet | `src/routes/` |
 | Docker Compose: app, Caddy (HTTPS), nightly backups, Cloudflare Tunnel profile | `docker-compose.yml` |
 
@@ -34,14 +34,35 @@ The full spec is in [SPEC.md](SPEC.md).
 | Library: search, filters, entry pages | `src/routes/library/` |
 | Add and edit form, with the fields each type needs | `src/lib/library/` |
 | Player suggestions: the DM approves them, or declines with a note | `src/routes/library/[id]/` |
-| Form checks, permissions and "in use" checks, 15 tests | `src/lib/server/library/core.ts`, `library.test.ts` |
-| Entry bonuses (AC, saves, skills, speed and so on) on the sheet, 8 tests | `src/lib/rules/calc.ts`, `effects.test.ts` |
+| Form checks, permissions and "in use" checks, 17 tests | `src/lib/server/library/core.ts`, `library.test.ts` |
+| Entry bonuses (AC, saves, skills, speed and so on) on the sheet | `src/lib/rules/calc.ts`, `effects.test.ts` |
 | SRD classes, class features, equipment and magic items | `scripts/seed.ts` |
 
 Updating from slice 2: run `npm run db:migrate`, then `npm run seed:no-sample`. A reseed resets the rules and text of SRD
 entries, and keeps their summary, link and homebrew tick. Your own entries aren't touched.
 
-The builder, approvals and level-ups come in slices 4–6 (see the spec's build plan).
+## What's in slice 4
+
+| Part | Where |
+| --- | --- |
+| 2024 rules: backgrounds, origin feats, prepared spells, weapon masteries and so on, 46 tests | `src/lib/rules/` |
+| SRD 5.2 content, with what each entry gives | `scripts/seed.ts`, `scripts/srd-2024.ts` |
+| Import of existing characters as drafts | `scripts/import-characters.ts` |
+| Draft review, allowed exceptions and players, 9 tests | `src/lib/server/party/`, `src/routes/characters/[id]/` |
+
+### Updating from slice 3
+
+1. Stop the app, then run `npm run db:migrate`. It copies the database to `ledger-before-2024.db` beside it first. It
+   stops without changing anything if a real character was made with the 2014 rules.
+2. Run `npm run seed:no-sample`. This replaces the 2014 SRD entries. It stops if one of your own entries or characters
+   still uses one of them, and names it.
+3. If you have a `characters/import.json`, run `npm run import-characters`. The drafts are on the home page, for the DM
+   only. The `characters/` folder holds player data: git and the Docker image leave it out.
+
+To go back, stop the app, put the copy in place of `ledger.db` (delete `ledger.db-wal` and `ledger.db-shm` if they
+exist) and check out the older code.
+
+The builder, approvals and level-ups come in slices 5–7 (see the spec's build plan).
 
 ## Run it locally
 
@@ -50,7 +71,7 @@ Needs Node 22.17 or newer.
 ```sh
 npm install
 cp .env.example .env          # then set SESSION_SECRET (see "Sign-in" below)
-npm test                      # rules engine + login rules tests, no database needed
+npm test                      # all unit tests, no database needed
 npm run db:generate           # creates ./drizzle migrations from the schema (commit this folder)
 npm run db:migrate            # creates ./data/ledger.db
 npm run seed                  # SRD content + one sample character
@@ -106,8 +127,10 @@ invite lets them back in.
 
 - A character's build is one JSON document (`Build` in `src/lib/rules/types.ts`). The database stores the last
   approved build and each proposed change; the rules read only the JSON, so rule changes never need a migration.
-- `checkBuild(build, lookup)` returns issues. Errors block submission; warnings (for example a proficiency
-  prerequisite the engine can't verify) go to the DM.
+- `checkBuild(build, lookup)` returns issues. `problems()` picks out the broken rules, and `toSettle()` the choices
+  nobody has made yet. Warnings (for example a proficiency prerequisite the engine can't verify) go to the DM.
+- The DM can allow a broken rule on one character. That is stored in the build with the exact message, so it lapses as
+  soon as the problem changes.
 - `computeSheet(build, lookup)` returns modifiers, saves, skills, passives, initiative, HP, an AC hint, spell DC and
   attack per class, and spell slots (single-class, multiclass and Warlock pact slots).
 - Content from outside the SRD is added as structured entries with a link to its wikidot page. A spell's `classes`
@@ -131,6 +154,8 @@ Backups land in `./backups` nightly (newest 14 kept). Copy them off the machine 
 
 ## Content and licensing
 
-SRD 5.1 content comes from [5e-database](https://github.com/5e-bits/5e-database) and is used under the SRD's open
-licence. No text from paid books is bundled. Other entries hold structured fields, a one-line summary in your own
+This work includes material from the System Reference Document 5.2.1 ("SRD 5.2.1") by Wizards of the Coast LLC, available
+at https://www.dndbeyond.com/srd. The SRD 5.2.1 is licensed under the Creative Commons Attribution 4.0 International
+License, available at https://creativecommons.org/licenses/by/4.0/legalcode. The text is loaded from
+[5e-database](https://github.com/5e-bits/5e-database), with small typing errors corrected. No text from paid books is bundled. Other entries hold structured fields, a one-line summary in your own
 words, and a link to the full rules.

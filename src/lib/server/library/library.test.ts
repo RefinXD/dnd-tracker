@@ -6,11 +6,15 @@ import type { EntryType, FormValues } from '../../library/fields.ts';
 import type { Build } from '../../rules/types.ts';
 
 const find: FindEntry = (id) =>
-	({ dwarf: { type: 'race' as const }, 'eldritch-knight': { type: 'subclass' as const, classes: ['fighter'] }, fireball: { type: 'spell' as const } })[id];
+	({ dwarf: { type: 'species' as const }, tough: { type: 'feat' as const, featKind: 'origin' as const }, grappler: { type: 'feat' as const, featKind: 'general' as const }, 'magic-initiate': { type: 'feat' as const, featKind: 'origin' as const }, 'eldritch-knight': { type: 'subclass' as const, classes: ['fighter'] }, fireball: { type: 'spell' as const } })[id];
+
+const spells: Record<string, string> = { guidance: 'Guidance', 'guiding-bolt': 'Guiding Bolt' };
+const findSpell = (name: string) => Object.keys(spells).find((id) => spells[id].toLowerCase() === name.toLowerCase());
+const nameOf = (id: string) => spells[id] ?? id;
 
 const form = (o: Record<string, string | string[]>): FormValues => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, [v].flat()]));
 const basics = { name: 'Test', source: 'Homebrew', summary: 'Does a thing.' };
-const parse = (type: EntryType, o: Record<string, string | string[]>) => parseEntry(type, form({ ...basics, ...o }), find);
+const parse = (type: EntryType, o: Record<string, string | string[]>) => parseEntry(type, form({ ...basics, ...o }), find, findSpell);
 const good = (type: EntryType, o: Record<string, string | string[]>) => {
 	const r = parse(type, o);
 	assert.ok(r.ok, r.ok ? '' : r.problems.join(' '));
@@ -59,10 +63,10 @@ test('fields of other types are ignored', () => {
 	assert.deepEqual(good('equipment', { cost: '5 gp', ac: '9', level: '3' }).data, { category: undefined, cost: '5 gp', weight: undefined });
 });
 
-test('a subrace needs a race, a subclass feature needs a subclass and takes its class', () => {
-	assert.equal(good('subrace', { parent: 'dwarf', 'racial.wis': '1' }).data.parent, 'dwarf');
-	bad('subrace', { parent: 'fireball' }, /Pick the race/);
-	bad('subrace', {}, /Pick the race/);
+test('a lineage needs a species, a subclass feature needs a subclass and takes its class', () => {
+	assert.equal(good('lineage', { parent: 'dwarf' }).data.parent, 'dwarf');
+	bad('lineage', { parent: 'fireball' }, /Pick the species/);
+	bad('lineage', {}, /Pick the species/);
 	assert.deepEqual(good('subclass-feature', { parent: 'eldritch-knight', level: '7' }).data.classes, ['fighter']);
 });
 
@@ -92,15 +96,35 @@ test('editing without changes keeps an entry the same', () => {
 	const cases: [EntryType, Record<string, string | string[]>][] = [
 		['feat', { prereqMode: 'all', 'prereq.str': '13', proficiency: 'heavy armor', 'ability.str': '1', ac: '1', speedBonus: '10', 'save.con': '1', 'passive.insight': '5', saveProf: ['con', 'wis'] }],
 		['spell', { level: '0', classes: ['wizard'], subclassLists: 'fighter:eldritch-knight', school: 'Illusion', concentration: 'on' }],
-		['race', { speed: '30', 'racial.dex': '2', 'racial.str': '-2', skillProf: 'perception' }],
+		['species', { speed: '30', skillProf: 'perception', skillPicks: '1', skillFrom: ['insight', 'survival'], originFeats: '1' }],
+		['feat', { featKind: 'origin', repeatable: 'on', skillPicks: '3', skillOrTool: 'on', initiativeProficiency: 'on' }],
+		['background', { abilityOptions: ['str', 'dex', 'con'], originFeat: 'magic-initiate:druid', skillPicks: '2' }],
+		['background', { originFeat: 'tough' }],
+		['subclass', { class: 'wizard', savant: 'on', unarmoredAbility: 'int', grantedSpells: '3: Guidance, Guiding Bolt\n5: guidance' }],
 		['subclass', { class: 'fighter', caster: 'on', castAbility: 'int' }],
 		['magic-item', { category: 'Ring', rarity: 'Rare', attunement: 'on', ac: '1' }]
 	];
 	for (const [type, o] of cases) {
 		const v = good(type, o);
-		const again = parseEntry(type, toValues(v), find);
+		const again = parseEntry(type, toValues(v, nameOf), find, findSpell);
 		assert.deepEqual(again, { ok: true, value: v });
 	}
+});
+
+test('a background: three ability scores or none, and an origin feat or the player picks', () => {
+	assert.deepEqual(good('background', { abilityOptions: ['int', 'wis', 'cha'], originFeat: 'magic-initiate:cleric' }).data, { abilityOptions: ['int', 'wis', 'cha'], originFeat: { id: 'magic-initiate', spellList: 'cleric' } });
+	assert.deepEqual(good('background', { originFeat: 'tough', skillPicks: '2' }).data, { originFeat: { id: 'tough' }, skillChoice: { count: 2 } });
+	assert.deepEqual(good('background', {}).data, {});
+	bad('background', { abilityOptions: ['int', 'wis'] }, /exactly three/);
+	for (const originFeat of ['grappler', 'dwarf', 'nope', 'magic-initiate', 'magic-initiate:bard', 'tough:cleric']) bad('background', { originFeat }, /Origin feat: pick/);
+});
+
+test('always prepared spells are written as a level and names', () => {
+	const v = good('subclass', { class: 'druid', grantedSpells: '3: Guidance, guiding bolt\n\n 5 Guidance ' });
+	assert.deepEqual(v.data.spells, [{ level: 3, spellId: 'guidance' }, { level: 3, spellId: 'guiding-bolt' }, { level: 5, spellId: 'guidance' }]);
+	bad('subclass', { class: 'druid', grantedSpells: '3: Guidence' }, /"Guidence" is not a spell in the library/);
+	bad('subclass', { class: 'druid', grantedSpells: 'Guidance' }, /start each line with a level/);
+	bad('subclass', { class: 'druid', grantedSpells: '21: Guidance' }, /start each line with a level/);
 });
 
 test('who can see and edit', () => {
@@ -119,9 +143,9 @@ test('who can see and edit', () => {
 
 test('every entry a build uses is found', () => {
 	const b = {
-		raceId: 'elf', subraceId: 'high-elf', backgroundId: 'sage',
+		speciesId: 'elf', lineageId: 'high-elf', backgroundId: 'sage',
 		classes: [{ classId: 'wizard', level: 4, subclassId: 'evocation' }, { classId: 'rogue', level: 1 }],
-		choices: [{ classId: 'wizard', classLevel: 4, kind: 'feat', featId: 'alert' }],
+		feats: [{ featId: 'alert', from: 'background' }],
 		spells: [{ classId: 'wizard', spellId: 'fireball' }]
 	} as unknown as Build;
 	assert.deepEqual([...entryIdsIn(b)].sort(), ['alert', 'elf', 'evocation', 'fireball', 'high-elf', 'sage']);

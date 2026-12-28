@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
-	import { ABILITIES, ABILITY_NAMES, CLASSES, SKILLS } from '#lib/rules/data.ts';
-	import { FIELDS, RARITIES, SCHOOLS, skillName, spellLevel, type EntryType, type FormValues } from './fields.ts';
+	import { ABILITIES, ABILITY_NAMES, CLASSES, MAGIC_INITIATE, MAGIC_INITIATE_LISTS, SKILLS } from '#lib/rules/data.ts';
+	import { FEAT_KINDS, FIELDS, RARITIES, SCHOOLS, skillName, spellLevel, type EntryType, type FormValues } from './fields.ts';
 
 	interface Pick {
 		id: string;
@@ -12,7 +12,8 @@
 		type: EntryType;
 		values: FormValues;
 		problems?: string[];
-		races: Pick[];
+		species: Pick[];
+		originFeats: Pick[];
 		subclasses: Pick[];
 		sources: string[];
 		dm: boolean;
@@ -21,11 +22,12 @@
 		submit: string;
 		cancel: string;
 	}
-	let { type, values, problems = [], races, subclasses, sources, dm, locked = false, submit, cancel }: Props = $props();
+	let { type, values, problems = [], species, originFeats, subclasses, sources, dm, locked = false, submit, cancel }: Props = $props();
 
 	const groups = $derived(locked ? [] : (FIELDS[type] ?? []));
 	const v = (name: string) => values[name]?.[0] ?? '';
 	const has = (name: string, value: string) => (values[name] ?? []).includes(value);
+	const featOptions = $derived(originFeats.flatMap((f) => (f.id === MAGIC_INITIATE ? MAGIC_INITIATE_LISTS.map((l) => ({ id: `${f.id}:${l}`, name: `${f.name} (${CLASSES[l].name})` })) : [f])));
 	const classNames = Object.entries(CLASSES).map(([id, c]) => ({ id, name: c.name }));
 </script>
 
@@ -38,10 +40,10 @@
 {#snippet tick(name: string, label: string, value = 'on')}
 	<label class="tick"><input type="checkbox" {name} {value} checked={has(name, value)} />{label}</label>
 {/snippet}
-{#snippet select(name: string, label: string, options: { id: string; name: string }[])}
+{#snippet select(name: string, label: string, options: { id: string; name: string }[], none = 'Choose…')}
 	<label>{label}
 		<select {name}>
-			<option value="">Choose…</option>
+			<option value="">{none}</option>
 			{#each options as o (o.id)}<option value={o.id} selected={v(name) === o.id}>{o.name}</option>{/each}
 		</select>
 	</label>
@@ -66,7 +68,7 @@
 		</div>
 	{/if}
 	{@render text('summary', 'Summary, one line in your own words', '', 300)}
-	{@render text('wikidotUrl', 'Link to the full rules on wikidot', 'https://dnd5e.wikidot.com/…', 300)}
+	{@render text('wikidotUrl', 'Link to the full rules on wikidot', 'http://dnd2024.wikidot.com/…', 300)}
 
 	{#each groups as g (g)}
 		{#if g === 'spell'}
@@ -93,14 +95,39 @@
 			{@render select('class', 'Class', classNames)}
 		{:else if g === 'featureLevel'}
 			{@render number('level', 'Level gained', 1, 20)}
-		{:else if g === 'parentRace'}
-			{@render select('parent', 'Race', races)}
+		{:else if g === 'parentSpecies'}
+			{@render select('parent', 'Species', species)}
 		{:else if g === 'parentSubclass'}
 			{@render select('parent', 'Subclass', subclasses)}
 		{:else if g === 'speed'}
 			{@render number('speed', 'Walking speed in feet', 0, 120)}
-		{:else if g === 'racial'}
-			{@render scores('racial', 'Racial ability bonuses', -4, 4)}
+		{:else if g === 'background'}
+			<fieldset>
+				<legend>Ability scores its bonuses can go to</legend>
+				<div class="ticks">{#each ABILITIES as a}{@render tick('abilityOptions', ABILITY_NAMES[a], a)}{/each}</div>
+				<p class="mut small">Tick three. For a background from an older book, tick none: its bonuses can go anywhere.</p>
+			</fieldset>
+			{@render select('originFeat', 'Origin feat', featOptions, 'The player picks one')}
+		{:else if g === 'originFeats'}
+			{@render number('originFeats', 'Origin feats the player picks', 0, 3)}
+		{:else if g === 'featKind'}
+			{@render select('featKind', 'Kind of feat', Object.entries(FEAT_KINDS).map(([id, name]) => ({ id, name })), 'Not set')}
+			{@render tick('repeatable', 'Can be taken more than once')}
+		{:else if g === 'skillChoice'}
+			<details open={!!v('skillPicks')}>
+				<summary>Skills the player picks</summary>
+				{@render number('skillPicks', 'How many', 0, 6)}
+				<fieldset>
+					<legend>From these skills (tick none for any skill)</legend>
+					<div class="ticks">{#each Object.keys(SKILLS) as s}{@render tick('skillFrom', skillName(s), s)}{/each}</div>
+				</fieldset>
+				{@render tick('skillOrTool', 'Tools can be taken instead')}
+			</details>
+		{:else if g === 'spells'}
+			<label>Always prepared spells
+				<textarea name="grantedSpells" rows="3" maxlength="2000" placeholder="3: Guidance, Guiding Bolt">{v('grantedSpells')}</textarea>
+			</label>
+			<p class="mut small">One line per {type === 'subclass' ? 'class' : 'character'} level. The spells must be in the library.</p>
 		{:else if g === 'abilities'}
 			{@render scores('ability', 'Fixed ability score increases', 0, 4)}
 			<p class="mut small">Leave these blank if the player picks which score goes up.</p>
@@ -123,7 +150,9 @@
 				<legend>Spellcasting</legend>
 				{@render tick('caster', 'Gives spellcasting at a third of the class level, like Eldritch Knight')}
 				{@render select('castAbility', 'Spellcasting ability', ABILITIES.map((a) => ({ id: a, name: ABILITY_NAMES[a] })))}
+				{@render tick('savant', "Adds free spells to a wizard's spellbook, like Evocation Savant")}
 			</fieldset>
+			{@render select('unarmoredAbility', 'Armor class without armor: 10 + Dexterity + …', ABILITIES.map((a) => ({ id: a, name: ABILITY_NAMES[a] })), 'No change')}
 		{:else if g === 'item'}
 			<div class="row">
 				{@render text('category', 'Category', type === 'equipment' ? 'Martial Melee weapon' : 'Ring', 60)}
@@ -134,7 +163,7 @@
 			{@render select('rarity', 'Rarity', RARITIES.map((r) => ({ id: r, name: r })))}
 			{@render tick('attunement', 'Requires attunement')}
 		{:else if g === 'effects'}
-			<details open={Object.keys(values).some((k) => /^(ac|initiative|hpPerLevel|speedBonus|saveProf|skillProf|save\..*|skill\..*|passive\..*)$/.test(k) && v(k))}>
+			<details open={Object.keys(values).some((k) => /^(ac|initiative|initiativeProficiency|hpPerLevel|speedBonus|saveProf|skillProf|save\..*|skill\..*|passive\..*)$/.test(k) && v(k))}>
 				<summary>Bonuses on the character sheet</summary>
 				<p class="mut small">
 					{type === 'magic-item' ? "Saved with the item. Sheets don't count magic items yet." : 'Only bonuses that always apply. Put anything conditional in the summary.'}
@@ -148,6 +177,7 @@
 					{@render number('passive.insight', 'Passive Insight', -10, 10)}
 					{@render number('passive.investigation', 'Passive Investigation', -10, 10)}
 				</div>
+				{@render tick('initiativeProficiency', 'Adds the proficiency bonus to initiative, like Alert')}
 				{@render scores('save', 'Saving throw bonuses', -10, 10)}
 				<fieldset>
 					<legend>Saving throw proficiencies</legend>
@@ -177,7 +207,7 @@
 	form, details[open] { display: grid; gap: 14px; }
 	form { padding: 20px; }
 	label { display: grid; gap: 4px; font-weight: 700; align-content: start; }
-	input:not([type='checkbox'], [type='radio']), select { font: inherit; font-weight: 400; width: 100%; padding: 8px 10px; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; }
+	input:not([type='checkbox'], [type='radio']), select, textarea { font: inherit; font-weight: 400; width: 100%; padding: 8px 10px; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; }
 	.row { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); }
 	.nums { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }
 	.num { font-size: 15px; align-content: end; }

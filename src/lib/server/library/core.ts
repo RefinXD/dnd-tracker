@@ -1,9 +1,9 @@
 // Library rules: reading the entry form, who may see or change an entry, and what counts as "in use".
 // Kept free of SvelteKit and the database so they run under plain `node --test`. Queries are in ./store.ts.
 import { randomBytes } from 'node:crypto';
-import { ABILITIES, CLASSES, SKILLS } from '../../rules/data.ts';
-import type { Ability, Build, Effects, Entry, Scores } from '../../rules/types.ts';
-import { FIELDS, RARITIES, SCHOOLS, type EntryType, type FormValues } from '../../library/fields.ts';
+import { ABILITIES, CLASSES, MAGIC_INITIATE, MAGIC_INITIATE_LISTS, SKILLS } from '../../rules/data.ts';
+import type { Ability, Build, Effects, Entry, GrantedSpell, Scores } from '../../rules/types.ts';
+import { FEAT_KINDS, FIELDS, RARITIES, SCHOOLS, type EntryType, type FormValues } from '../../library/fields.ts';
 import type { EntryData } from '../db/schema.ts';
 
 export type Status = 'approved' | 'suggested' | 'declined';
@@ -31,7 +31,7 @@ export function newEntryId(name: string): string {
 
 /** Library entries a build refers to. */
 export function entryIdsIn(b: Build): Set<string> {
-	const ids = [b.raceId, b.subraceId, b.backgroundId, ...b.classes.map((c) => c.subclassId), ...b.choices.map((c) => c.featId), ...b.spells.map((s) => s.spellId)];
+	const ids = [b.speciesId, b.lineageId, b.backgroundId, ...b.classes.map((c) => c.subclassId), ...b.feats.map((f) => f.featId), ...b.spells.map((s) => s.spellId)];
 	return new Set(ids.filter((id): id is string => !!id));
 }
 
@@ -50,8 +50,10 @@ export interface ParsedEntry {
 
 export type ParseResult = { ok: true; value: ParsedEntry } | { ok: false; problems: string[] };
 
-/** Looks up an approved entry, for the parent and subclass fields. */
-export type FindEntry = (id: string) => Pick<Entry, 'type' | 'classes'> | undefined;
+/** Looks up an approved entry, for the parent, subclass and feat fields. */
+export type FindEntry = (id: string) => Pick<Entry, 'type' | 'classes' | 'featKind'> | undefined;
+/** The id of an approved spell, by name. */
+export type FindSpell = (name: string) => string | undefined;
 
 /** Form values as plain lists of strings; files are dropped. */
 export function formValues(form: FormData): FormValues {
@@ -119,7 +121,7 @@ function wikidotUrl(r: Reader): string | null {
 	if (!raw) return null;
 	const url = URL.canParse(raw) ? new URL(raw) : undefined;
 	if (!url || !/^https?:$/.test(url.protocol) || !/(^|\.)wikidot\.com$/.test(url.hostname) || url.username) {
-		r.problems.push('Rules link: use a full wikidot.com address, such as https://dnd5e.wikidot.com/feat:crusher.');
+		r.problems.push('Rules link: use a full wikidot.com address, such as http://dnd2024.wikidot.com/feat:crusher.');
 		return null;
 	}
 	return url.href;
@@ -132,7 +134,7 @@ export function parseNotes(form: FormValues): { ok: true; value: Pick<ParsedEntr
 	return r.problems.length ? { ok: false, problems: r.problems } : { ok: true, value };
 }
 
-export function parseEntry(type: EntryType, form: FormValues, find: FindEntry): ParseResult {
+export function parseEntry(type: EntryType, form: FormValues, find: FindEntry, findSpell: FindSpell): ParseResult {
 	const groups = FIELDS[type];
 	if (!groups) return { ok: false, problems: ["Classes can't be added here."] };
 	const r = new Reader(form);
@@ -178,8 +180,8 @@ export function parseEntry(type: EntryType, form: FormValues, find: FindEntry): 
 			data.level = r.int('level', 'Level gained', 1, 20);
 			if (!r.has('level')) r.problems.push('Enter the level it is gained at.');
 		}
-		if (g === 'parentRace' || g === 'parentSubclass') {
-			const want = g === 'parentRace' ? 'race' : 'subclass';
+		if (g === 'parentSpecies' || g === 'parentSubclass') {
+			const want = g === 'parentSpecies' ? 'species' : 'subclass';
 			const id = r.text('parent', 'Parent');
 			const parent = id ? find(id) : undefined;
 			if (parent?.type !== want) r.problems.push(`Pick the ${want} it belongs to.`);
@@ -201,16 +203,55 @@ export function parseEntry(type: EntryType, form: FormValues, find: FindEntry): 
 			data.speed = r.int('speed', 'Speed', 0, 120);
 			if (!r.has('speed')) r.problems.push('Enter the walking speed.');
 		}
-		if (g === 'racial') effects.abilityBonuses = r.group('racial', 'Racial bonus', ABILITIES, -4, 4);
+		if (g === 'background') {
+			data.abilityOptions = r.subset('abilityOptions', 'Ability scores', ABILITIES) as Ability[] | undefined;
+			if (data.abilityOptions && data.abilityOptions.length !== 3) r.problems.push('Ability scores: tick exactly three, or none if the bonuses can go anywhere.');
+			const [id, spellList] = (r.text('originFeat', 'Origin feat') ?? '').split(':');
+			const listOk = id === MAGIC_INITIATE ? MAGIC_INITIATE_LISTS.includes(spellList) : spellList === undefined;
+			if (id && (find(id)?.featKind !== 'origin' || !listOk)) r.problems.push('Origin feat: pick one from the list.');
+			if (id) data.originFeat = { id, ...(spellList ? { spellList } : {}) };
+		}
+		if (g === 'originFeats') data.originFeats = r.int('originFeats', 'Origin feats', 0, 3) || undefined;
+		if (g === 'featKind') {
+			data.featKind = r.oneOf('featKind', 'Kind of feat', Object.keys(FEAT_KINDS)) as Entry['featKind'];
+			if (r.has('repeatable')) data.repeatable = true;
+		}
+		if (g === 'skillChoice') {
+			const count = r.int('skillPicks', 'Skills the player picks', 0, 6);
+			const from = r.subset('skillFrom', 'Skills to pick from', Object.keys(SKILLS));
+			if (count) data.skillChoice = { count, ...(from ? { from } : {}), ...(r.has('skillOrTool') ? { orTool: true } : {}) };
+		}
+		if (g === 'spells') {
+			const spells: GrantedSpell[] = [];
+			for (const line of (form.grantedSpells?.[0] ?? '').split('\n').map((l) => l.trim()).filter(Boolean).slice(0, 40)) {
+				const m = /^(\d+)\s*:?\s+(.+)$/.exec(line.replace(':', ': '));
+				const level = Number(m?.[1]);
+				if (!m || level < 1 || level > 20) {
+					r.problems.push('Always prepared spells: start each line with a level from 1 to 20, such as "3: Guidance, Guiding Bolt".');
+					continue;
+				}
+				for (const name of m[2].split(',').map((x) => x.trim()).filter(Boolean)) {
+					const spellId = findSpell(name);
+					if (spellId) spells.push({ level, spellId });
+					else r.problems.push(`Always prepared spells: "${name.slice(0, 60)}" is not a spell in the library. Add it first.`);
+				}
+			}
+			if (spells.length) data.spells = spells;
+		}
 		if (g === 'abilities') effects.abilities = r.group('ability', 'Ability increase', ABILITIES, 0, 4);
 		if (g === 'caster' && r.has('caster')) {
 			effects.caster = 'third';
 			effects.castAbility = r.oneOf('castAbility', 'Spellcasting ability', ABILITIES) as Ability | undefined;
 			if (!r.has('castAbility')) r.problems.push('Pick the spellcasting ability.');
 		}
+		if (g === 'caster') {
+			if (r.has('savant')) effects.savant = true;
+			effects.unarmoredAbility = r.oneOf('unarmoredAbility', 'Armor class without armor', ABILITIES) as Ability | undefined;
+		}
 		if (g === 'effects') {
 			effects.ac = r.int('ac', 'Armor class', -10, 10) || undefined;
 			effects.initiative = r.int('initiative', 'Initiative', -10, 10) || undefined;
+			if (r.has('initiativeProficiency')) effects.initiativeProficiency = true;
 			effects.hpPerLevel = r.int('hpPerLevel', 'Hit points per level', -5, 5) || undefined;
 			effects.speed = r.int('speedBonus', 'Speed bonus', -60, 60) || undefined;
 			effects.saves = r.group('save', 'Saving throw', ABILITIES, -10, 10) as Partial<Scores> | undefined;
@@ -230,6 +271,7 @@ export function parseEntry(type: EntryType, form: FormValues, find: FindEntry): 
 		}
 	}
 	for (const k of Object.keys(effects) as (keyof Effects)[]) if (effects[k] === undefined) delete effects[k];
+	for (const k of ['abilityOptions', 'originFeats', 'featKind'] as const) if (data[k] === undefined) delete data[k];
 	if (Object.keys(effects).length) data.effects = effects;
 
 	if (r.problems.length) return { ok: false, problems: [...new Set(r.problems)] };
@@ -237,7 +279,7 @@ export function parseEntry(type: EntryType, form: FormValues, find: FindEntry): 
 }
 
 /** The reverse of parseEntry: fills the form from a stored entry. */
-export function toValues(row: { name: string; source: string; summary: string | null; wikidotUrl: string | null; data: EntryData }): FormValues {
+export function toValues(row: { name: string; source: string; summary: string | null; wikidotUrl: string | null; data: EntryData }, nameOf: (id: string) => string): FormValues {
 	const out: FormValues = {};
 	const put = (k: string, v: unknown) => {
 		if (v === undefined || v === null || v === false) return;
@@ -250,17 +292,23 @@ export function toValues(row: { name: string; source: string; summary: string | 
 	const e = d.effects ?? {};
 	const classes = d.classes ?? [];
 	for (const k of ['name', 'source', 'summary', 'wikidotUrl'] as const) put(k, row[k]);
-	for (const k of ['level', 'parent', 'school', 'castingTime', 'range', 'components', 'duration', 'concentration', 'ritual', 'speed', 'category', 'cost', 'weight', 'rarity', 'attunement'] as const) put(k, d[k]);
+	for (const k of ['level', 'parent', 'school', 'castingTime', 'range', 'components', 'duration', 'concentration', 'ritual', 'speed', 'abilityOptions', 'originFeats', 'featKind', 'repeatable', 'category', 'cost', 'weight', 'rarity', 'attunement'] as const) put(k, d[k]);
 	put('classes', classes.filter((c) => !c.includes(':')));
 	put('subclassLists', classes.filter((c) => c.includes(':')));
 	put('class', classes[0]);
 	put('prereqMode', d.prereq?.anyAbility ? 'any' : 'all');
 	each('prereq', d.prereq?.anyAbility ?? d.prereq?.abilities);
 	for (const k of ['minLevel', 'spellcasting', 'proficiency'] as const) put(k, d.prereq?.[k]);
-	each('racial', e.abilityBonuses);
+	put('originFeat', d.originFeat && [d.originFeat.id, d.originFeat.spellList].filter(Boolean).join(':'));
+	put('skillPicks', d.skillChoice?.count);
+	put('skillFrom', d.skillChoice?.from);
+	put('skillOrTool', d.skillChoice?.orTool);
+	const byLevel = new Map<number, string[]>();
+	for (const s of d.spells ?? []) byLevel.set(s.level, [...(byLevel.get(s.level) ?? []), nameOf(s.spellId)]);
+	put('grantedSpells', byLevel.size ? [...byLevel].map(([level, names]) => `${level}: ${names.join(', ')}`).join('\n') : undefined);
 	each('ability', e.abilities);
 	put('caster', e.caster === 'third');
-	for (const k of ['castAbility', 'ac', 'initiative', 'hpPerLevel'] as const) put(k, e[k]);
+	for (const k of ['castAbility', 'savant', 'unarmoredAbility', 'ac', 'initiative', 'initiativeProficiency', 'hpPerLevel'] as const) put(k, e[k]);
 	put('speedBonus', e.speed);
 	each('save', e.saves);
 	each('skill', e.skills);

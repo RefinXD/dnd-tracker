@@ -42,6 +42,12 @@
 {/if}
 
 {#if data.description}<div class="text">{data.description}</div>{/if}
+{#if data.srd}
+	<p class="mut credit">
+		From the System Reference Document 5.2.1 by Wizards of the Coast LLC, under the
+		<a href="https://creativecommons.org/licenses/by/4.0/legalcode" target="_blank" rel="noreferrer">Creative Commons Attribution 4.0 licence ↗</a>.
+	</p>
+{/if}
 {#if data.wikidotUrl}<p><a href={data.wikidotUrl} target="_blank" rel="noreferrer">Full rules on wikidot ↗</a></p>{/if}
 {#if data.dm && !data.srd}<p class="mut">{data.inDdbHomebrew ? 'Made as homebrew in D&D Beyond.' : 'Not yet made as homebrew in D&D Beyond.'}</p>{/if}
 
@@ -72,6 +78,7 @@
 	dt { color: var(--mut); }
 	dd { margin: 0; overflow-wrap: anywhere; }
 	.text { white-space: pre-wrap; max-width: 70ch; }
+	.credit { font-size: 15px; max-width: 70ch; }
 	.acts { display: flex; gap: 12px; margin-top: 22px; }
 	.bad { color: var(--bad); font-weight: 700; }
 </style>

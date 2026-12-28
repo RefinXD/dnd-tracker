@@ -1,11 +1,14 @@
 <script lang="ts">
 	import { ABILITIES, ABILITY_NAMES } from '#lib/rules/data.ts';
-	let { data } = $props();
+	import { enhance } from '$app/forms';
+	let { data, form } = $props();
 
 	const sign = (n: number) => (n >= 0 ? `+${n}` : `${n}`);
 	const ordinal = (n: number) => (n === 0 ? 'Cantrips' : `${n}${['th', 'st', 'nd', 'rd'][n] ?? 'th'} level`);
 	const skillName = (s: string) => s.replace(/-/g, ' ').replace(/^\w/, (c) => c.toUpperCase());
 	const methodName: Record<string, string> = { 'point-buy': 'point buy', 'standard-array': 'standard array', rolled: 'rolled', manual: 'set by DM' };
+
+	const counted = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
 	function byLevel<T extends { level: number }>(list: T[]) {
 		const m = new Map<number, T[]>();
@@ -23,23 +26,62 @@
 	<p class="card mut">This character is waiting for the DM to approve level 1.</p>
 {:else}
 	{const s = $derived(data.sheet)}
+	{const r = $derived(data.review)}
 	<section class="head">
 		<div>
 			<h1>{data.name} {#if data.isSample}<span class="tag">Sample</span>{/if}</h1>
 			<p class="mut">
-				{data.subrace ?? data.race} · {data.background} ·
+				{data.species} · {data.background} ·
 				{#each data.classes as c, i}{i ? ' / ' : ''}{c.name} {c.level}{c.subclass ? ` (${c.subclass})` : ''}{/each}
 			</p>
+			{#if !data.isSample && !data.draft}<p class="mut">{data.owner ? `Played by ${data.owner}` : 'No player yet'}</p>{/if}
 		</div>
 		<div class="lvl"><span>Level</span><b>{s.level}</b></div>
 	</section>
 
-	{#if data.issues.length}
-		<section class="card issues" aria-label="Rule problems">
-			<h2>Rule problems</h2>
+	{#if form && 'problem' in form}<p class="bad" role="alert">{form.problem}</p>{/if}
+	{#if form && 'done' in form}<p class="card" role="status">{form.done}</p>{/if}
+
+	{#if data.draft}
+		<section class="card review" aria-labelledby="draft">
+			<h2 id="draft">Draft from {data.importedFrom}</h2>
+			<p class="mut">Only you can see this character until you accept it.</p>
+			{#if r.canAccept}
+				<form method="POST" action="?/accept" class="row" {@attach enhance()}>
+					{@render player()}
+					<button class="primary">Accept</button>
+				</form>
+				{#if r.toSettle.length}<p class="mut small">You can accept it now. What's left to settle stays listed on the character.</p>{/if}
+			{:else}
+				<p>Resolve or allow {[r.differences.length && counted(r.differences.length, 'difference'), r.problems.length && counted(r.problems.length, 'rule problem')].filter(Boolean).join(' and ')} before you accept it.</p>
+			{/if}
+		</section>
+	{/if}
+
+	{@render issues('Different from ' + data.importedFrom, r.differences)}
+	{@render issues('Rule problems', r.problems)}
+
+	{#if r.toSettle.length}
+		<section class="card review settle" aria-labelledby="settle">
+			<h2 id="settle">To settle</h2>
+			<ul>{#each r.toSettle as t}<li>{t}</li>{/each}</ul>
+		</section>
+	{/if}
+	{#if r.warnings.length || r.allowed.length}
+		<section class="card review" aria-labelledby="notes">
+			<h2 id="notes">Notes on the rules</h2>
 			<ul>
-				{#each data.issues as i}
-					<li class={{ warn: i.severity === 'warning' }}>{i.message}</li>
+				{#each r.warnings as i}<li>{i.message}</li>{/each}
+				{#each r.allowed as i (i.code + i.message)}
+					<li>
+						{i.message} <b>Allowed:</b> {i.allowed}
+						{#if data.dm}
+							<form method="POST" action="?/disallow" class="inline" {@attach enhance()}>
+								<input type="hidden" name="code" value={i.code} /><input type="hidden" name="message" value={i.message} />
+								<button class="link">Undo</button>
+							</form>
+						{/if}
+					</li>
 				{/each}
 			</ul>
 		</section>
@@ -48,7 +90,7 @@
 	<section class="top">
 		<div class="card big">
 			<span class="mut">Armor class</span><b>{s.ac}</b>
-			<small class="mut">{s.acConfirmed ? 'confirmed by DM' : `calculated hint, DM to confirm`}</small>
+			<small class="mut">{s.acConfirmed ? (data.draft ? `from ${data.importedFrom}` : 'confirmed by DM') : `calculated hint, DM to confirm`}</small>
 		</div>
 		<div class="card big"><span class="mut">Hit points</span><b>{s.hp}</b><small class="mut">maximum</small></div>
 		<div class="card big"><span class="mut">Initiative</span><b>{sign(s.initiative)}</b></div>
@@ -62,7 +104,7 @@
 	<div class="cols">
 		<section>
 			<h2>Abilities</h2>
-			<p class="mut small">Scores by {methodName[data.abilityMethod]}{data.customOrigin ? ', custom origin' : ''}.</p>
+			<p class="mut small">Scores by {methodName[data.abilityMethod]}{data.bonusesIncluded ? ', background bonuses included' : ''}.</p>
 			<div class="abil">
 				{#each ABILITIES as a}
 					<div class="card ab">
@@ -78,7 +120,7 @@
 			<ul class="skills">
 				{#each Object.entries(s.skills) as [name, k]}
 					<li class={{ prof: k.proficient }}>
-						<span class="dot" aria-label={k.expertise ? 'expertise' : k.proficient ? 'proficient' : 'not proficient'}>{k.expertise ? '◆' : k.proficient ? '●' : '○'}</span>
+						<span class="dot" aria-label={k.expertise ? 'expertise' : k.proficient ? 'proficient' : k.half ? 'half proficiency' : 'not proficient'}>{k.expertise ? '◆' : k.proficient ? '●' : k.half ? '◐' : '○'}</span>
 						<span>{skillName(name)} <small class="mut">{k.ability}</small></span>
 						<b>{sign(k.bonus)}</b>
 					</li>
@@ -87,27 +129,28 @@
 		</section>
 
 		<section>
-			<h2>Level choices</h2>
-			{#if data.choices.length === 0}
-				<p class="mut">None yet. The first ability score increase or feat comes at level 4.</p>
+			<h2>Feats</h2>
+			{#if data.feats.length === 0}
+				<p class="mut">None yet.</p>
 			{:else}
 				<ul class="plain">
-					{#each data.choices as ch}
+					{#each data.feats as ch}
 						<li class="card">
-							<small class="mut">{ch.at}</small>
-							{#if ch.what}
-								<div>
-									<b>{ch.what.name}</b>
-									{#if ch.what.wikidotUrl}<a href={ch.what.wikidotUrl} target="_blank" rel="noreferrer">rules ↗</a>{/if}
-									{#if ch.increase}<span class="mut"> · {ch.increase}</span>{/if}
-								</div>
-								{#if ch.what.summary}<p class="mut small">{ch.what.summary}</p>{/if}
-							{:else}
-								<div><b>Ability score increase</b> <span class="mut">· {ch.increase}</span></div>
-							{/if}
+							<small class="mut">{ch.from}</small>
+							<div>
+								<b>{ch.name}</b>
+								{#if ch.wikidotUrl}<a href={ch.wikidotUrl} target="_blank" rel="noreferrer">rules ↗</a>{/if}
+								{#if ch.increase}<span class="mut"> · {ch.increase}</span>{/if}
+							</div>
+							{#if ch.summary}<p class="mut small">{ch.summary}</p>{/if}
 						</li>
 					{/each}
 				</ul>
+			{/if}
+
+			{#if data.options.length}
+				<h2>Class options</h2>
+				<dl>{#each data.options as o (o.label)}<dt>{o.label}</dt><dd>{o.names.join(', ')}</dd>{/each}</dl>
 			{/if}
 
 			{#each data.spellsByClass as cast}
@@ -115,24 +158,13 @@
 				<p class="mut small">
 					{cast.abilityName} · save DC <b>{cast.saveDc}</b> · attack <b>{sign(cast.attack)}</b> · up to {ordinal(cast.maxSpellLevel).toLowerCase()}
 				</p>
-				{#each byLevel(cast.spells) as [lvl, list]}
-					<h3>{ordinal(lvl)}</h3>
-					<ul class="spells">
-						{#each list as sp}
-							<li>
-								<span>
-									{#if sp.wikidotUrl}<a href={sp.wikidotUrl} target="_blank" rel="noreferrer">{sp.name}</a>{:else}{sp.name}{/if}
-									{#if sp.concentration}<span class="tag">C</span>{/if}
-									{#if sp.ritual}<span class="tag">R</span>{/if}
-								</span>
-								<small class="mut">{sp.school ?? ''}{lvl > 0 && !sp.prepared ? ' · not prepared' : ''}</small>
-							</li>
-						{/each}
-					</ul>
-				{:else}
-					<p class="mut">No spells chosen yet.</p>
-				{/each}
+				{#if cast.spells.length}{@render spells(cast.spells)}{:else}<p class="mut">No spells chosen yet.</p>{/if}
 			{/each}
+
+			{#if data.otherSpells.length}
+				<h2>{data.spellsByClass.length ? 'Other spells' : 'Spells'}</h2>
+				{@render spells(data.otherSpells)}
+			{/if}
 
 			{#if s.slots.slots.length || s.slots.pact}
 				<h2>Spell slots</h2>
@@ -153,7 +185,71 @@
 			{/if}
 		</section>
 	</div>
+
+	{#if data.dm && !data.draft && !data.isSample}
+		<section>
+			<h2>Player</h2>
+			<form method="POST" action="?/owner" class="row" {@attach enhance()}>
+				{@render player()}
+				<button>Save</button>
+			</form>
+		</section>
+	{/if}
 {/if}
+
+{#snippet player()}
+	{#if !data.pending}
+		<label>Player
+			<select name="owner">
+				<option value="">No player yet</option>
+				{#each data.people as p (p.id)}<option value={p.id} selected={p.id === data.ownerId}>{p.name}</option>{/each}
+			</select>
+		</label>
+	{/if}
+{/snippet}
+
+{#snippet issues(title: string, list: { code: string; message: string }[])}
+	{#if list.length}
+		<section class="card review issues">
+			<h2>{title}</h2>
+			<ul>
+				{#each list as i (i.code + i.message)}
+					<li>
+						{i.message}
+						{#if !data.pending && data.dm}
+							<details>
+								<summary>Allow, because…</summary>
+								<form method="POST" action="?/allow" class="row" {@attach enhance()}>
+									<input type="hidden" name="code" value={i.code} /><input type="hidden" name="message" value={i.message} />
+									<label>Reason<input name="reason" maxlength="300" required /></label>
+									<button>Allow</button>
+								</form>
+							</details>
+						{/if}
+					</li>
+				{/each}
+			</ul>
+		</section>
+	{/if}
+{/snippet}
+
+{#snippet spells(all: { id: string; name: string; level: number; note: string; school?: string; concentration: boolean; ritual: boolean; wikidotUrl: string | null }[])}
+	{#each byLevel(all) as [lvl, list]}
+		<h3>{ordinal(lvl)}</h3>
+		<ul class="spells">
+			{#each list as sp}
+				<li>
+					<span>
+						<a href={sp.wikidotUrl ?? `/library/${sp.id}`} target={sp.wikidotUrl ? '_blank' : undefined} rel="noreferrer">{sp.name}</a>
+						{#if sp.concentration}<span class="tag" title="Concentration">C</span>{/if}
+						{#if sp.ritual}<span class="tag" title="Ritual">R</span>{/if}
+					</span>
+					<small class="mut">{[sp.school, sp.note].filter(Boolean).join(' · ')}</small>
+				</li>
+			{/each}
+		</ul>
+	{/each}
+{/snippet}
 
 <style>
 	.back { display: inline-block; margin-bottom: 14px; color: var(--mut); text-decoration: none; }
@@ -166,10 +262,26 @@
 	.lvl { text-align: center; border: 2px solid var(--red); border-radius: 14px; padding: 4px 18px; }
 	.lvl span { display: block; font-size: 14px; color: var(--mut); }
 	.lvl b { font-family: Cinzel, Georgia, serif; font-size: 36px; }
-	.issues { margin-top: 18px; border-color: var(--bad); }
-	.issues h2 { margin: 0 0 6px; font-size: 18px; color: var(--bad); }
-	.issues ul { margin: 0; padding-left: 20px; }
-	.issues li.warn { color: var(--warn); }
+	.review { display: grid; gap: 10px; margin-top: 18px; }
+	.review h2 { margin: 0; font-size: 18px; }
+	.review p { margin: 0; }
+	.review ul { margin: 0; padding-left: 20px; display: grid; gap: 6px; }
+	.issues { border-color: var(--bad); }
+	.issues h2, .bad { color: var(--bad); }
+	.settle { border-color: var(--warn); }
+	.settle h2 { color: var(--warn); }
+	.row { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
+	.row label { display: grid; gap: 4px; flex: 0 1 340px; }
+	.inline { display: inline; }
+	summary { cursor: pointer; color: var(--mut); width: fit-content; }
+	details[open] form { margin-top: 8px; }
+	input, select { font: inherit; padding: 8px 10px; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; }
+	button { font: inherit; cursor: pointer; border-radius: 10px; padding: 7px 16px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); }
+	.primary { background: var(--acc); border-color: var(--acc); color: var(--bg); font-weight: 700; }
+	.link { border: 0; padding: 0; background: none; color: var(--mut); text-decoration: underline; }
+	dl { display: grid; gap: 2px; margin: 0; }
+	dt { color: var(--mut); font-size: 15px; }
+	dd { margin: 0 0 8px; }
 	.top { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); margin-top: 20px; }
 	.big { display: grid; gap: 2px; padding: 12px 14px; }
 	.big span { font-size: 14px; }

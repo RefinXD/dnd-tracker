@@ -77,7 +77,7 @@ export async function upsertDm(input: { email: string; password: string; name: s
 	const { users, sessions, campaigns } = schema;
 	return db.transaction((tx) => {
 		tx.insert(campaigns)
-			.values({ id: input.campaignId, name: 'Main campaign', options: { multiclassing: true, feats: true, customOrigin: true } })
+			.values({ id: input.campaignId, name: 'Main campaign', ruleset: '2024', options: { multiclassing: true } })
 			.onConflictDoNothing()
 			.run();
 		const existing = tx.select().from(users).where(eq(users.email, input.email)).get();
