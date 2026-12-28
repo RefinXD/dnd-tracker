@@ -1,16 +1,18 @@
 // Derived numbers. Pure functions of a Build plus the content lookup.
-import { ABILITIES, CLASSES, FULL_SLOTS, PACT_SLOTS, SKILLS } from './data.ts';
-import type { Ability, Build, CasterKind, Effects, Lookup, Scores } from './types.ts';
+import { ABILITIES, CLASSES, FULL_SLOTS, ORDER_SKILLS, PACT_SLOTS, SKILLS } from './data.ts';
+import type { Ability, Build, CasterKind, Effects, Entry, Lookup, Scores } from './types.ts';
 
 export const mod = (score: number) => Math.floor((score - 10) / 2);
 export const totalLevel = (b: Build) => b.classes.reduce((n, c) => n + c.level, 0);
 export const proficiencyBonus = (level: number) => 2 + Math.floor((Math.max(1, level) - 1) / 4);
 
-/** The bonuses of every library entry this build uses: race, subrace, background, subclasses and feats. */
-export function entryEffects(b: Build, lookup: Lookup): Effects[] {
-	const ids = [b.raceId, b.subraceId, b.backgroundId, ...b.classes.map((c) => c.subclassId), ...b.choices.map((c) => (c.kind === 'feat' ? c.featId : undefined))];
-	return ids.flatMap((id) => (id && lookup(id)?.effects) || []);
+/** The library entries this build uses, apart from spells: species, lineage, background, subclasses and feats. */
+export function entriesOf(b: Build, lookup: Lookup): Entry[] {
+	const ids = [b.speciesId, b.lineageId, b.backgroundId, ...b.classes.map((c) => c.subclassId), ...b.feats.map((f) => f.featId)];
+	return ids.flatMap((id) => (id && lookup(id)) || []);
 }
+
+export const entryEffects = (b: Build, lookup: Lookup): Effects[] => entriesOf(b, lookup).flatMap((e) => e.effects ?? []);
 
 /** Skills the player chose plus those an entry grants. */
 export const skillProficiencies = (b: Build, lookup: Lookup): Set<string> =>
@@ -18,17 +20,12 @@ export const skillProficiencies = (b: Build, lookup: Lookup): Set<string> =>
 
 const total = (effects: Effects[], pick: (e: Effects) => number | undefined) => effects.reduce((n, e) => n + (pick(e) ?? 0), 0);
 
-/** Ability scores after racial bonuses, ASIs and feat increases (uncapped; the checker reports anything over 20). */
+/** Ability scores after the background's bonuses and feat increases (uncapped; the checker reports anything too high). */
 export function finalScores(b: Build, lookup: Lookup): Scores {
 	const s = { ...b.baseScores };
-	for (const a of ABILITIES) s[a] += b.racialBonuses[a] ?? 0;
-	for (const c of b.choices) {
-		if (c.kind === 'asi') for (const a of ABILITIES) s[a] += c.asi?.[a] ?? 0;
-		if (c.kind === 'feat') {
-			for (const a of ABILITIES) s[a] += c.asi?.[a] ?? 0; // half-feats store their +1 here
-			const feat = c.featId ? lookup(c.featId) : undefined;
-			for (const a of ABILITIES) s[a] += feat?.effects?.abilities?.[a] ?? 0;
-		}
+	for (const a of ABILITIES) {
+		s[a] += b.backgroundBonuses[a] ?? 0;
+		for (const f of b.feats) s[a] += (f.asi?.[a] ?? 0) + (lookup(f.featId)?.effects?.abilities?.[a] ?? 0);
 	}
 	return s;
 }
@@ -42,10 +39,10 @@ export function casterOf(classId: string, subclassId: string | undefined, lookup
 	return { kind: 'none' };
 }
 
-/** Effective caster level of one class when it is the only spellcasting class (PHB rounds up). */
+/** Effective caster level of one class when it is the only spellcasting class (rounds up). */
 function soloCasterLevel(kind: CasterKind, level: number): number {
 	if (kind === 'full') return level;
-	if (kind === 'half') return level >= 2 ? Math.ceil(level / 2) : 0;
+	if (kind === 'half') return Math.ceil(level / 2);
 	if (kind === 'third') return level >= 3 ? Math.ceil(level / 3) : 0;
 	return 0;
 }
@@ -66,7 +63,7 @@ export function spellSlots(b: Build, lookup: Lookup): Slots {
 	} else {
 		for (const { c, k } of casters) {
 			if (k === 'full') casterLevel += c.level;
-			if (k === 'half') casterLevel += Math.floor(c.level / 2);
+			if (k === 'half') casterLevel += Math.ceil(c.level / 2);
 			if (k === 'third') casterLevel += Math.floor(c.level / 3);
 		}
 	}
@@ -83,14 +80,15 @@ export function spellSlots(b: Build, lookup: Lookup): Slots {
 export function maxSpellLevel(kind: CasterKind, classLevel: number): number {
 	if (kind === 'full') return Math.min(9, Math.ceil(classLevel / 2));
 	if (kind === 'pact') return Math.min(5, Math.ceil(classLevel / 2));
-	if (kind === 'half') return classLevel >= 2 ? Math.min(5, Math.ceil(classLevel / 4)) : 0;
+	if (kind === 'half') return Math.min(5, Math.ceil(classLevel / 4));
 	if (kind === 'third') return classLevel >= 3 ? Math.min(4, Math.ceil(classLevel / 6)) : 0;
 	return 0;
 }
 
 export function maxHp(b: Build, scores: Scores, lookup: Lookup): number {
 	const con = mod(scores.con);
-	const perLevel = (b.bonuses?.hpPerLevel ?? 0) + total(entryEffects(b, lookup), (e) => e.hpPerLevel);
+	const subclass = (id?: string) => (id && lookup(id)?.effects?.hpPerLevel) || 0; // counts its own class's levels only
+	const perLevel = (b.bonuses?.hpPerLevel ?? 0) + total(entryEffects(b, lookup), (e) => e.hpPerLevel) - b.classes.reduce((n, c) => n + subclass(c.subclassId), 0);
 	let hp = 0;
 	let first = true;
 	for (const c of b.classes) {
@@ -99,7 +97,7 @@ export function maxHp(b: Build, scores: Scores, lookup: Lookup): number {
 			const roll = b.hpMethod === 'rolled' ? c.hpRolls?.[i] : undefined;
 			const gain = first ? die : (roll ?? die / 2 + 1);
 			first = false;
-			hp += Math.max(1, gain + con) + perLevel;
+			hp += Math.max(1, gain + con) + perLevel + subclass(c.subclassId);
 		}
 	}
 	return hp;
@@ -111,16 +109,51 @@ export interface Sheet {
 	scores: Scores;
 	mods: Scores;
 	saves: Record<Ability, { bonus: number; proficient: boolean }>;
-	skills: Record<string, { bonus: number; proficient: boolean; expertise: boolean; ability: Ability }>;
+	skills: Record<string, { bonus: number; proficient: boolean; expertise: boolean; half: boolean; ability: Ability }>;
 	passive: { perception: number; insight: number; investigation: number };
 	initiative: number;
-	speed?: number; // left out when the race has no speed recorded
+	speed?: number; // left out when the species has no speed recorded
 	hp: number;
 	acHint: number;
 	ac: number;
 	acConfirmed: boolean;
 	casting: { classId: string; ability: Ability; saveDc: number; attack: number; maxSpellLevel: number }[];
 	slots: Slots;
+}
+
+/** The best of the ways this character adds an ability to AC while wearing no armor. */
+function unarmoredBonus(b: Build, mods: Scores, lookup: Lookup): number {
+	const ways = b.classes.flatMap((c) => {
+		const own = CLASSES[c.classId]?.unarmored;
+		const sub = c.subclassId ? lookup(c.subclassId)?.effects?.unarmoredAbility : undefined;
+		return [...(own && (own.shield || !b.shield) ? [mods[own.ability]] : []), ...(sub ? [mods[sub]] : [])];
+	});
+	return Math.max(0, ...ways);
+}
+
+export interface Granted {
+	spellId: string;
+	by: string; // what grants it, by name
+	classId?: string; // set when the class or its subclass grants it, so it uses that class's spellcasting
+}
+
+/** Spells that are always prepared and never count towards a class's number. */
+export function grantedSpells(b: Build, lookup: Lookup): Granted[] {
+	const out: Granted[] = [];
+	const add = (g: Granted) => out.some((x) => x.spellId === g.spellId && x.classId === g.classId) || out.push(g);
+	for (const c of b.classes) {
+		const sub = c.subclassId ? lookup(c.subclassId) : undefined;
+		for (const s of CLASSES[c.classId]?.spells ?? []) if (s.level <= c.level) add({ spellId: s.spellId, by: CLASSES[c.classId].name, classId: c.classId });
+		for (const s of sub?.spells ?? []) if (s.level <= c.level) add({ spellId: s.spellId, by: sub!.name, classId: c.classId });
+	}
+	const level = totalLevel(b);
+	const subclasses = new Set(b.classes.map((c) => c.subclassId));
+	for (const e of entriesOf(b, lookup).filter((x) => !subclasses.has(x.id)))
+		for (const s of e.spells ?? []) {
+			const swapped = s.swap && b.spells.some((p) => p.grantedBy === e.id && lookup(p.spellId)?.level === 0);
+			if (s.level <= level && !swapped) add({ spellId: s.spellId, by: e.name });
+		}
+	return out;
 }
 
 export function computeSheet(b: Build, lookup: Lookup): Sheet {
@@ -140,11 +173,16 @@ export function computeSheet(b: Build, lookup: Lookup): Sheet {
 	) as Sheet['saves'];
 
 	const known = skillProficiencies(b, lookup);
+	const jack = b.classes.some((c) => c.classId === 'bard' && c.level >= 2); // Jack of All Trades
+	const orders = b.options.flatMap((o) => ORDER_SKILLS[o.name] ?? []);
 	const skills: Sheet['skills'] = {};
 	for (const [skill, ability] of Object.entries(SKILLS)) {
 		const p = known.has(skill);
 		const e = p && b.expertise.includes(skill);
-		skills[skill] = { bonus: mods[ability] + (e ? prof * 2 : p ? prof : 0) + total(effects, (x) => x.skills?.[skill]), proficient: p, expertise: e, ability };
+		const half = !p && jack;
+		const fromProf = e ? prof * 2 : p ? prof : half ? Math.floor(prof / 2) : 0;
+		const fromOrder = orders.includes(skill) ? Math.max(1, mods.wis) : 0;
+		skills[skill] = { bonus: mods[ability] + fromProf + fromOrder + total(effects, (x) => x.skills?.[skill]), proficient: p, expertise: e, half, ability };
 	}
 	const pb = b.bonuses?.passive ?? {};
 	const passiveBonus = (k: keyof typeof pb) => (pb[k] ?? 0) + total(effects, (x) => x.passive?.[k]);
@@ -154,10 +192,15 @@ export function computeSheet(b: Build, lookup: Lookup): Sheet {
 		investigation: 10 + skills.investigation.bonus + passiveBonus('investigation')
 	};
 
-	const dexForAc = b.armor ? (b.armor.dexCap === null ? mods.dex : Math.min(b.armor.dexCap, mods.dex)) : mods.dex;
-	const acHint = (b.armor ? b.armor.base : 10) + dexForAc + (b.shield ? 2 : 0) + (b.bonuses?.ac ?? 0) + total(effects, (x) => x.ac);
+	const ac = b.armor ? b.armor.base + (b.armor.dexCap === null ? mods.dex : Math.min(b.armor.dexCap, mods.dex)) : 10 + mods.dex + unarmoredBonus(b, mods, lookup);
+	const acHint = ac + (b.shield ? 2 : 0) + (b.bonuses?.ac ?? 0) + total(effects, (x) => x.ac);
 
-	const baseSpeed = lookup(b.raceId)?.speed;
+	const baseSpeed = lookup(b.speciesId)?.speed;
+	const classSpeed = b.classes.reduce((n, c) => {
+		const s = CLASSES[c.classId]?.speed;
+		const stopped = s?.needs === 'no-armor' ? b.armor || b.shield : b.armor?.dexCap === 0;
+		return n + (s && !stopped ? (s.bonus[c.level - 1] ?? 0) : 0);
+	}, 0);
 
 	const casting = b.classes.flatMap((c) => {
 		const k = casterOf(c.classId, c.subclassId, lookup);
@@ -174,8 +217,8 @@ export function computeSheet(b: Build, lookup: Lookup): Sheet {
 		saves,
 		skills,
 		passive,
-		initiative: mods.dex + (b.bonuses?.initiative ?? 0) + total(effects, (x) => x.initiative),
-		speed: baseSpeed === undefined ? undefined : baseSpeed + total(effects, (x) => x.speed),
+		initiative: mods.dex + (effects.some((x) => x.initiativeProficiency) ? prof : 0) + (b.bonuses?.initiative ?? 0) + total(effects, (x) => x.initiative),
+		speed: baseSpeed === undefined ? undefined : baseSpeed + classSpeed + total(effects, (x) => x.speed),
 		hp: maxHp(b, scores, lookup),
 		acHint,
 		ac: b.acOverride ?? acHint,

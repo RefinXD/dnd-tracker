@@ -1,20 +1,46 @@
 import { sql } from 'drizzle-orm';
 import { integer, sqliteTable, text, uniqueIndex, index } from 'drizzle-orm/sqlite-core';
-import type { Build, Entry } from '../../rules/types.ts';
+import type { Build, Entry, Scores } from '../../rules/types.ts';
 
 const now = sql`(unixepoch())`;
 const created = () => integer('created_at', { mode: 'timestamp' }).notNull().default(now);
 
 export interface CampaignOptions {
 	multiclassing: boolean;
-	feats: boolean;
-	customOrigin: boolean;
+}
+
+/** What a character was imported from, kept to compare the sheet with. */
+export interface Imported {
+	key: string; // the character's key in the import file, so a second import finds the same draft
+	from: string; // e.g. 'D&D Beyond'
+	numbers: TheirNumbers;
+	toSettle: string[]; // open questions the rules checker can't see
+	before?: Build; // the build when it was first sent to the player, to show what they changed
+	playerNote?: string;
+}
+
+/** The numbers on the other sheet; any it doesn't show are left out. */
+export interface TheirNumbers {
+	scores?: Scores;
+	hp?: number;
+	ac?: number;
+	initiative?: number;
+	speed?: number;
+	proficiency?: number;
+	saves?: Partial<Scores>;
+	skills?: Record<string, number>;
+	passive?: Partial<Record<'perception' | 'insight' | 'investigation', number>>;
+	saveDc?: Record<string, number>; // by class id
+	spellAttack?: Record<string, number>;
+	slots?: number[]; // slots[0] = level 1
+	pact?: { count: number; level: number };
 }
 
 export const campaigns = sqliteTable('campaigns', {
 	id: text('id').primaryKey(),
 	name: text('name').notNull(),
-	ruleset: text('ruleset', { enum: ['2014'] }).notNull().default('2014'),
+	// The column's own default predates the move to the 2024 rules, and changing it would rebuild the table: always set it.
+	ruleset: text('ruleset', { enum: ['2014', '2024'] }).notNull().default('2014'),
 	options: text('options', { mode: 'json' }).$type<CampaignOptions>().notNull(),
 	createdAt: created()
 });
@@ -24,13 +50,13 @@ export const users = sqliteTable(
 	{
 		id: text('id').primaryKey(),
 		campaignId: text('campaign_id').notNull().references(() => campaigns.id),
-		email: text('email').notNull(), // stored lower-cased
+		username: text('username').notNull(), // the name in the form it's looked up by, see usernameOf in src/lib/server/auth/core.ts
 		passwordHash: text('password_hash').notNull(), // scrypt, see src/lib/server/auth/core.ts
-		name: text('name').notNull(),
+		name: text('name').notNull(), // the username as they typed it
 		role: text('role', { enum: ['dm', 'player'] }).notNull().default('player'),
 		createdAt: created()
 	},
-	(t) => [uniqueIndex('users_email').on(t.email)]
+	(t) => [uniqueIndex('users_username').on(t.username)]
 );
 
 export const invites = sqliteTable('invites', {
@@ -80,7 +106,7 @@ export const entries = sqliteTable(
 		campaignId: text('campaign_id').notNull().references(() => campaigns.id),
 		type: text('type').$type<Entry['type']>().notNull(),
 		name: text('name').notNull(),
-		source: text('source').notNull(), // 'SRD 5.1', "Xanathar's Guide", 'Homebrew', ...
+		source: text('source').notNull(), // 'SRD 5.2', "Player's Handbook", 'Homebrew', ...
 		srd: integer('srd', { mode: 'boolean' }).notNull().default(false),
 		data: text('data', { mode: 'json' }).$type<EntryData>().notNull(),
 		summary: text('summary'), // one line in the DM's own words
@@ -111,9 +137,10 @@ export const characters = sqliteTable('characters', {
 export const changeRequests = sqliteTable('change_requests', {
 	id: text('id').primaryKey(),
 	characterId: text('character_id').notNull().references(() => characters.id, { onDelete: 'cascade' }),
-	kind: text('kind', { enum: ['creation', 'level-up', 'fix'] }).notNull(),
+	kind: text('kind', { enum: ['creation', 'level-up', 'fix', 'import'] }).notNull(),
 	proposed: text('proposed', { mode: 'json' }).$type<Build>().notNull(),
 	state: text('state', { enum: ['draft', 'submitted', 'approved', 'returned'] }).notNull().default('draft'),
+	imported: text('imported', { mode: 'json' }).$type<Imported>(), // set when kind is 'import'
 	dmNote: text('dm_note'),
 	submittedAt: integer('submitted_at', { mode: 'timestamp' }),
 	decidedAt: integer('decided_at', { mode: 'timestamp' }),

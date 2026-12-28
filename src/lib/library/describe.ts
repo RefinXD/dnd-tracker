@@ -1,7 +1,7 @@
 // An entry's structured fields as short label/value lines, for lists and the entry page.
 import { ABILITIES, ABILITY_NAMES, CLASSES } from '../rules/data.ts';
 import type { Entry, Scores } from '../rules/types.ts';
-import { TYPE_LABELS, ordinal, signed, skillName, spellLevel, type EntryType } from './fields.ts';
+import { FEAT_KINDS, TYPE_LABELS, ordinal, signed, skillName, spellLevel, type EntryType } from './fields.ts';
 
 interface Shown {
 	type: EntryType;
@@ -24,7 +24,7 @@ function classList(classes: string[] | undefined, nameOf: NameOf): string {
 
 /** One line under the name in a list: "Spell · 3rd level · Sorcerer, Wizard". */
 export function shortLine({ type, data: d }: Shown): string {
-	const parts: (string | undefined)[] = [TYPE_LABELS[type]];
+	const parts: (string | undefined)[] = [d.featKind ? FEAT_KINDS[d.featKind] : TYPE_LABELS[type]];
 	if (type === 'spell' && d.level !== undefined) parts.push(spellLevel(d.level));
 	if (type.endsWith('feature') && d.level) parts.push(`level ${d.level}`);
 	// Classes with the spell on their own list; ones that only get it through a subclass are on the entry page.
@@ -44,7 +44,7 @@ export function facts({ type, data: d }: Shown, nameOf: NameOf): [string, string
 		out.push(['Range', d.range as string], ['Components', d.components as string], ['Duration', d.duration as string]);
 		out.push(['Concentration', !!d.concentration && 'Yes'], ['Ritual', !!d.ritual && 'Yes']);
 	} else if (d.level) out.push(['Gained at', `${ordinal(d.level)} level`]);
-	if (d.parent) out.push([type === 'subrace' ? 'Race' : 'Subclass', nameOf(d.parent)]);
+	if (d.parent) out.push([type === 'lineage' ? 'Species' : 'Subclass', nameOf(d.parent)]);
 	out.push([type === 'spell' ? 'Who can take it' : 'Class', classList(d.classes, nameOf)]);
 	out.push(['Category', d.category as string], ['Rarity', d.rarity as string], ['Attunement', !!d.attunement && 'Required']);
 	out.push(['Cost', d.cost as string], ['Weight', d.weight as string]);
@@ -69,9 +69,23 @@ export function facts({ type, data: d }: Shown, nameOf: NameOf): [string, string
 		...each(e.skills, skillName),
 		...each(e.passive, (k) => `passive ${skillName(k)}`)
 	];
+	if (e.initiativeProficiency) bonuses.push('initiative + proficiency bonus');
+	if (e.unarmoredAbility) bonuses.push(`AC 10 + Dexterity + ${ABILITY_NAMES[e.unarmoredAbility]} without armor`);
+	if (e.savant) bonuses.push('free spells for the spellbook');
+	if (d.repeatable) out.push(['Can be taken again', 'Yes']);
+	if (type === 'background') {
+		out.push(['Ability bonuses', `+2 and +1, or +1 to three: ${d.abilityOptions ? d.abilityOptions.map((a) => ABILITY_NAMES[a]).join(', ') : 'any scores'}`]);
+		const f = d.originFeat;
+		out.push(['Origin feat', f ? `${nameOf(f.id)}${f.spellList ? ` (${CLASSES[f.spellList]?.name ?? f.spellList})` : ''}` : "The player's choice"]);
+	}
+	if (d.originFeats) out.push(['Origin feats', `${d.originFeats}, the player's choice`]);
+	if (d.skillChoice) out.push(['Skill picks', `${d.skillChoice.count} from ${d.skillChoice.from?.map(skillName).join(', ') ?? 'any skill'}${d.skillChoice.orTool ? ', or tools' : ''}`]);
+	const byLevel = new Map<number, string[]>();
+	for (const s of d.spells ?? []) byLevel.set(s.level, [...(byLevel.get(s.level) ?? []), nameOf(s.spellId)]);
+	out.push(['Always prepared', [...byLevel].map(([level, names]) => `level ${level}: ${names.join(', ')}`).join('; ')]);
 	const proficiencies = [...(e.saveProficiencies ?? []).map((a) => `${ABILITY_NAMES[a]} saves`), ...(e.skillProficiencies ?? []).map(skillName)];
 	out.push(['Speed', d.speed !== undefined && `${d.speed} ft.`]);
-	out.push(['Ability scores', [abilityList(e.abilityBonuses, signed), abilityList(e.abilities, signed)].filter(Boolean).join(', ')]);
+	out.push(['Ability scores', abilityList(e.abilities, signed)]);
 	out.push(['Bonuses', bonuses.filter(Boolean).join(', ')], ['Proficiencies', proficiencies.join(', ')]);
 	out.push(['Spellcasting', e.caster === 'third' && `One third of class level, using ${e.castAbility ? ABILITY_NAMES[e.castAbility] : 'no set ability'}`]);
 	return out.filter((x): x is [string, string] => !!x[1]);

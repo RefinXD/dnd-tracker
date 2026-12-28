@@ -1,5 +1,5 @@
 import { fail, redirect } from '@sveltejs/kit';
-import { LOCKOUT_MINUTES, emailThrottle, ipThrottle, normalizeEmail } from '#lib/server/auth/core.ts';
+import { LOCKOUT_MINUTES, ipThrottle, usernameOf, usernameThrottle } from '#lib/server/auth/core.ts';
 import { missingSettings, requireConfig, signIn } from '#lib/server/auth/config.ts';
 import { checkPassword } from '#lib/server/auth/store.ts';
 import type { Actions, PageServerLoad } from './$types';
@@ -13,24 +13,24 @@ export const actions = {
 	default: async ({ request, cookies, getClientAddress }) => {
 		const config = requireConfig();
 		const form = await request.formData();
-		const typed = String(form.get('email') ?? '').slice(0, 254);
-		const email = normalizeEmail(typed);
+		const typed = String(form.get('username') ?? '').slice(0, 64);
+		const username = usernameOf(typed);
 		const password = form.get('password');
 
-		const emailKey = `email:${email ?? typed}`;
+		const nameKey = `name:${username ?? typed}`;
 		const ipKey = `ip:${getClientAddress()}`;
-		if (emailThrottle.blocked(emailKey) || ipThrottle.blocked(ipKey)) {
-			return fail(429, { email: typed, message: `Too many wrong tries. Wait ${LOCKOUT_MINUTES} minutes, or ask the DM for a reset link.` });
+		if (usernameThrottle.blocked(nameKey) || ipThrottle.blocked(ipKey)) {
+			return fail(429, { username: typed, message: `Too many wrong tries. Wait ${LOCKOUT_MINUTES} minutes, or ask the DM for a reset link.` });
 		}
 
-		const user = email && typeof password === 'string' ? await checkPassword(email, password) : undefined;
+		const user = username && typeof password === 'string' ? await checkPassword(username, password) : undefined;
 		if (!user) {
-			emailThrottle.fail(emailKey);
+			usernameThrottle.fail(nameKey);
 			ipThrottle.fail(ipKey);
-			return fail(400, { email: typed, message: "That email and password don't match an account." });
+			return fail(400, { username: typed, message: "That username and password don't match an account." });
 		}
 
-		emailThrottle.clear(emailKey);
+		usernameThrottle.clear(nameKey);
 		signIn(cookies, user.id, config.sessionSecret);
 		redirect(303, '/');
 	}

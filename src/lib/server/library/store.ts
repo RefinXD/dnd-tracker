@@ -3,7 +3,7 @@ import { and, asc, count, desc, eq, inArray, ne, or, sql, type SQL } from 'drizz
 import { db, schema } from '../db/index.ts';
 import { CLASSES } from '../../rules/data.ts';
 import type { EntryType } from '../../library/fields.ts';
-import { canSee, entryIdsIn, likePattern, newEntryId, type FindEntry, type ParsedEntry, type Viewer } from './core.ts';
+import { canSee, entryIdsIn, likePattern, newEntryId, type FindEntry, type FindSpell, type ParsedEntry, type Viewer } from './core.ts';
 
 const { entries, users, characters, changeRequests, checklistItems } = schema;
 
@@ -88,14 +88,19 @@ export const choices = (campaignId: string, type: EntryType) =>
 		.where(and(eq(entries.campaignId, campaignId), eq(entries.type, type), eq(entries.status, 'approved')))
 		.orderBy(sql`${entries.name} collate nocase`)
 		.all()
-		.map((r) => ({ id: r.id, name: r.name, classes: r.data.classes ?? [] }));
+		.map((r) => ({ id: r.id, name: r.name, classes: r.data.classes ?? [], featKind: r.data.featKind }));
 
 export const finder =
 	(campaignId: string): FindEntry =>
 	(id) => {
 		const r = db.select({ type: entries.type, data: entries.data }).from(entries).where(and(eq(entries.campaignId, campaignId), eq(entries.id, id), eq(entries.status, 'approved'))).get();
-		return r && { type: r.type, classes: r.data.classes };
+		return r && { type: r.type, classes: r.data.classes, featKind: r.data.featKind };
 	};
+
+export const spellFinder =
+	(campaignId: string): FindSpell =>
+	(name) =>
+		db.select({ id: entries.id }).from(entries).where(and(eq(entries.campaignId, campaignId), eq(entries.type, 'spell'), eq(entries.status, 'approved'), sql`lower(${entries.name}) = lower(${name})`)).get()?.id;
 
 /** Another approved entry of this type with the same name, so the builder never shows two alike. */
 export const nameTaken = (campaignId: string, type: EntryType, name: string, exceptId = '') =>
@@ -147,7 +152,7 @@ export function usesOf(campaignId: string, id: string): string[] {
 	const others = db
 		.select({ name: entries.name })
 		.from(entries)
-		.where(and(eq(entries.campaignId, campaignId), sql`(json_extract(${entries.data}, '$.parent') = ${id} or exists (select 1 from json_each(${entries.data}, '$.classes') c where substr(c.value, instr(c.value, ':') + 1) = ${id} and instr(c.value, ':') > 0))`))
+		.where(and(eq(entries.campaignId, campaignId), sql`(json_extract(${entries.data}, '$.parent') = ${id} or json_extract(${entries.data}, '$.originFeat.id') = ${id} or exists (select 1 from json_each(${entries.data}, '$.spells') g where json_extract(g.value, '$.spellId') = ${id}) or exists (select 1 from json_each(${entries.data}, '$.classes') c where substr(c.value, instr(c.value, ':') + 1) = ${id} and instr(c.value, ':') > 0))`))
 		.all();
 	for (const o of others) out.add(o.name);
 	return [...out];

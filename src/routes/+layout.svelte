@@ -1,6 +1,8 @@
 <script lang="ts">
 	import '../app.css';
+	import { page } from '$app/state';
 	let { data, children } = $props();
+	const here = (path: string) => (page.url.pathname.startsWith(path) ? 'page' : undefined);
 </script>
 
 <svelte:head><title>Party ledger</title></svelte:head>
@@ -10,10 +12,10 @@
 		<a href="/" class="brand">Party ledger</a>
 		{#if data.user}
 			<nav>
-				<a href="/library">Library</a>
-				{#if data.user.role === 'dm'}<a href="/admin">Players</a>{/if}
+				<a href="/library" aria-current={here('/library')}>Library</a>
+				{#if data.user.role === 'dm'}<a href="/admin" aria-current={here('/admin')}>Players</a>{/if}
 				<span class="who">{data.user.name}{data.user.role === 'dm' ? ' (DM)' : ''}</span>
-				<form method="POST" action="/logout"><button>Sign out</button></form>
+				<form method="POST" action="/logout"><button class="compact">Sign out</button></form>
 			</nav>
 		{/if}
 	</div>
@@ -23,13 +25,15 @@
 </main>
 
 <style>
-	header { background: var(--red); color: #fbeee9; padding: 14px 0; }
-	.bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
-	.brand { font-family: Cinzel, Georgia, serif; font-size: 22px; text-decoration: none; color: #fff; }
-	nav { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; }
-	nav a { color: #fff; }
-	.who { opacity: 0.85; }
-	nav button { font: inherit; color: #fff; background: transparent; border: 1px solid rgb(255 255 255 / 0.5); border-radius: 8px; padding: 2px 10px; cursor: pointer; }
-	nav button:hover, nav button:focus-visible { border-color: #fff; }
-	main { padding-top: 28px; padding-bottom: 48px; }
+	header { background: var(--red); color: #fbeee9; padding: 12px 0; }
+	.bar { display: flex; align-items: center; justify-content: space-between; gap: 4px 16px; flex-wrap: wrap; }
+	.brand { font-family: var(--serif); font-weight: 500; font-size: 24px; line-height: 1.2; text-decoration: none; }
+	nav { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 20px; }
+	nav a { line-height: 32px; text-decoration: none; }
+	nav a:hover, nav a[aria-current] { text-decoration: underline; text-decoration-color: currentColor; text-underline-offset: 6px; }
+	.who { color: #e3c4bf; }
+	nav button { color: inherit; background: transparent; border-color: rgb(255 255 255 / 0.3); }
+	nav button:hover { border-color: rgb(255 255 255 / 0.7); }
+	header :focus-visible { outline-color: #fff; }
+	main { padding-top: 32px; padding-bottom: 64px; }
 </style>

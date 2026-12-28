@@ -22,6 +22,20 @@
       "when": 1798442750598,
       "tag": "0002_library_suggestions",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1798446491732,
+      "tag": "0003_rules_2024",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1798473218152,
+      "tag": "0004_usernames",
+      "breakpoints": true
     }
   ]
 }

@@ -20,5 +20,5 @@ export function loadContent(campaignId = CAMPAIGN_ID) {
 		const r = byId.get(id);
 		return r ? toEntry(r) : undefined;
 	};
-	return { lookup, row: (id: string) => byId.get(id) };
+	return { lookup, row: (id: string) => byId.get(id), catalog: () => rows.map(toEntry) };
 }

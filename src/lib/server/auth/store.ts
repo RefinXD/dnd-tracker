@@ -11,6 +11,7 @@ import {
 	resetExpiry,
 	sessionExpiry,
 	signupWithInvite,
+	usernameOf,
 	verifyPassword,
 	type Role,
 	type SignupResult,
@@ -21,9 +22,9 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 // ---- Signing in ----
 
-/** The user for this email and password, or undefined. Takes about as long whether or not the email exists. */
-export async function checkPassword(email: string, password: string) {
-	const user = db.select().from(schema.users).where(eq(schema.users.email, email)).get();
+/** The user for this username and password, or undefined. Takes about as long whether or not the username exists. */
+export async function checkPassword(username: string, password: string) {
+	const user = db.select().from(schema.users).where(eq(schema.users.username, username)).get();
 	const ok = await verifyPassword(password, user?.passwordHash ?? (await dummyHash()));
 	return ok && user ? user : undefined;
 }
@@ -39,7 +40,7 @@ function signupStore(tx: Tx): SignupStore {
 				.from(invites)
 				.where(eq(invites.token, tokenHash))
 				.get(),
-		emailTaken: (email) => !!tx.select({ id: users.id }).from(users).where(eq(users.email, email)).get(),
+		usernameTaken: (username) => !!tx.select({ id: users.id }).from(users).where(eq(users.username, username)).get(),
 		createUser(u) {
 			const id = crypto.randomUUID();
 			tx.insert(users).values({ id, ...u }).run();
@@ -56,12 +57,12 @@ function signupStore(tx: Tx): SignupStore {
 	};
 }
 
-export async function signup(input: { inviteToken: string; email: string; password: string; name: string; campaignId: string; secret: string }): Promise<SignupResult> {
+export async function signup(input: { inviteToken: string; password: string; name: string; campaignId: string; secret: string }): Promise<SignupResult> {
 	const passwordHash = await hashPassword(input.password);
 	const inviteHash = hashToken(input.inviteToken, input.secret);
 	try {
 		return db.transaction((tx) =>
-			signupWithInvite(signupStore(tx), { inviteHash, email: input.email, passwordHash, name: input.name, campaignId: input.campaignId, now: new Date() })
+			signupWithInvite(signupStore(tx), { inviteHash, passwordHash, name: input.name, campaignId: input.campaignId, now: new Date() })
 		);
 	} catch (e) {
 		if (e instanceof InviteRace) return { ok: false, reason: 'invite-used' };
@@ -71,22 +72,24 @@ export async function signup(input: { inviteToken: string; email: string; passwo
 
 // ---- The DM's account (scripts/create-dm.ts) ----
 
-/** Creates the DM, or resets the password of an existing account with that email and makes it the DM. */
-export async function upsertDm(input: { email: string; password: string; name: string; campaignId: string }): Promise<'created' | 'updated'> {
+/** Creates the DM, or resets the password of the account with that username and makes it the DM. */
+export async function upsertDm(input: { password: string; name: string; campaignId: string }): Promise<'created' | 'updated'> {
+	const username = usernameOf(input.name);
+	if (!username) throw new Error('That name can\'t be used as a username.');
 	const passwordHash = await hashPassword(input.password);
 	const { users, sessions, campaigns } = schema;
 	return db.transaction((tx) => {
 		tx.insert(campaigns)
-			.values({ id: input.campaignId, name: 'Main campaign', options: { multiclassing: true, feats: true, customOrigin: true } })
+			.values({ id: input.campaignId, name: 'Main campaign', ruleset: '2024', options: { multiclassing: true } })
 			.onConflictDoNothing()
 			.run();
-		const existing = tx.select().from(users).where(eq(users.email, input.email)).get();
+		const existing = tx.select().from(users).where(eq(users.username, username)).get();
 		if (existing) {
 			tx.update(users).set({ passwordHash, role: 'dm', name: input.name }).where(eq(users.id, existing.id)).run();
 			tx.delete(sessions).where(eq(sessions.userId, existing.id)).run();
 			return 'updated' as const;
 		}
-		tx.insert(users).values({ id: crypto.randomUUID(), campaignId: input.campaignId, email: input.email, passwordHash, name: input.name, role: 'dm' }).run();
+		tx.insert(users).values({ id: crypto.randomUUID(), campaignId: input.campaignId, username, passwordHash, name: input.name, role: 'dm' }).run();
 		return 'created' as const;
 	});
 }
@@ -204,7 +207,7 @@ export async function useReset(token: string, password: string, secret: string, 
 export function listUsers(campaignId: string) {
 	const { users } = schema;
 	return db
-		.select({ id: users.id, name: users.name, email: users.email, role: users.role, createdAt: users.createdAt })
+		.select({ id: users.id, name: users.name, role: users.role, createdAt: users.createdAt })
 		.from(users)
 		.where(eq(users.campaignId, campaignId))
 		.all();

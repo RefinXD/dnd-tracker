@@ -66,7 +66,7 @@ export async function verifyPassword(password: string, stored: string): Promise<
 	return timingSafeEqual(key, expected);
 }
 
-/** A real hash of a random password, checked when an email isn't found so the answer takes as long either way. */
+/** A real hash of a random password, checked when a username isn't found so the answer takes as long either way. */
 let dummy: Promise<string> | undefined;
 export const dummyHash = () => (dummy ??= hashPassword(randomToken()));
 
@@ -75,12 +75,6 @@ export const dummyHash = () => (dummy ??= hashPassword(randomToken()));
 export const MIN_PASSWORD = 10;
 const MAX_PASSWORD = 200;
 
-export function normalizeEmail(raw: unknown): string | undefined {
-	if (typeof raw !== 'string') return undefined;
-	const email = raw.trim().toLowerCase();
-	return email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : undefined;
-}
-
 export function passwordProblem(password: unknown, confirm: unknown): string | undefined {
 	if (typeof password !== 'string' || password.length < MIN_PASSWORD) return `Use at least ${MIN_PASSWORD} characters for the password.`;
 	if (password.length > MAX_PASSWORD) return `Use at most ${MAX_PASSWORD} characters for the password.`;
@@ -88,11 +82,15 @@ export function passwordProblem(password: unknown, confirm: unknown): string | u
 	return undefined;
 }
 
+/** A username as the party sees it. Invisible characters are refused, so nobody can pass as someone else. */
 export function cleanName(raw: unknown): string | undefined {
 	if (typeof raw !== 'string') return undefined;
 	const name = raw.trim().replace(/\s+/g, ' ');
-	return name.length >= 1 && name.length <= 64 ? name : undefined;
+	return name.length >= 1 && name.length <= 64 && !/\p{C}/u.test(name) ? name : undefined;
 }
+
+/** The form a username is stored and looked up in, so capitals and spacing don't matter when signing in. */
+export const usernameOf = (raw: unknown): string | undefined => cleanName(raw)?.normalize('NFKC').toLowerCase();
 
 // ---- One-time links (invites and password resets) ----
 
@@ -119,13 +117,13 @@ export interface StoredInvite extends StoredLink {
 /** The database operations joining with an invite needs. Drizzle in ./store.ts, in memory in the tests. */
 export interface SignupStore {
 	findInvite(tokenHash: string): StoredInvite | undefined;
-	emailTaken(email: string): boolean;
-	createUser(user: { email: string; passwordHash: string; name: string; role: Role; campaignId: string }): string;
+	usernameTaken(username: string): boolean;
+	createUser(user: { username: string; passwordHash: string; name: string; role: Role; campaignId: string }): string;
 	/** Marks the invite used by this user. Returns false if someone else used it first. */
 	claimInvite(tokenHash: string, userId: string): boolean;
 }
 
-export type SignupResult = { ok: true; userId: string } | { ok: false; reason: 'invite-not-found' | 'invite-used' | 'invite-expired' | 'email-taken' };
+export type SignupResult = { ok: true; userId: string } | { ok: false; reason: 'invite-not-found' | 'invite-used' | 'invite-expired' | 'username-taken' };
 
 export class InviteRace extends Error {}
 
@@ -135,13 +133,14 @@ export class InviteRace extends Error {}
  */
 export function signupWithInvite(
 	store: SignupStore,
-	input: { inviteHash: string; email: string; passwordHash: string; name: string; campaignId: string; now: Date }
+	input: { inviteHash: string; passwordHash: string; name: string; campaignId: string; now: Date }
 ): SignupResult {
 	const invite = store.findInvite(input.inviteHash);
 	const state = invite && invite.campaignId === input.campaignId ? linkState(invite, input.now) : 'not-found';
 	if (state !== 'ok') return { ok: false, reason: `invite-${state}` as const };
-	if (store.emailTaken(input.email)) return { ok: false, reason: 'email-taken' };
-	const userId = store.createUser({ email: input.email, passwordHash: input.passwordHash, name: input.name, role: 'player', campaignId: input.campaignId });
+	const username = usernameOf(input.name);
+	if (!username || store.usernameTaken(username)) return { ok: false, reason: 'username-taken' };
+	const userId = store.createUser({ username, passwordHash: input.passwordHash, name: input.name, role: 'player', campaignId: input.campaignId });
 	if (!store.claimInvite(input.inviteHash, userId)) throw new InviteRace('Invite was claimed by someone else');
 	return { ok: true, userId };
 }
@@ -149,7 +148,7 @@ export function signupWithInvite(
 // ---- Wrong-guess limit ----
 
 /**
- * Counts failed sign-ins per key (an email, or an IP address) in a sliding window, in memory.
+ * Counts failed sign-ins per key (a username, or an IP address) in a sliding window, in memory.
  * The app runs as one process, so this is enough; a restart clears it.
  */
 export class Throttle {
@@ -182,8 +181,8 @@ export class Throttle {
 }
 
 export const LOCKOUT_MINUTES = 15;
-/** 5 wrong passwords for one email, or 20 from one address, in 15 minutes. */
-export const emailThrottle = new Throttle(5, LOCKOUT_MINUTES * 60 * 1000);
+/** 5 wrong passwords for one username, or 20 from one address, in 15 minutes. */
+export const usernameThrottle = new Throttle(5, LOCKOUT_MINUTES * 60 * 1000);
 export const ipThrottle = new Throttle(20, LOCKOUT_MINUTES * 60 * 1000);
 
 export const LINK_ERRORS: Record<string, string> = {
@@ -193,5 +192,5 @@ export const LINK_ERRORS: Record<string, string> = {
 	'reset-not-found': "That reset link isn't valid. Ask the DM for a new one.",
 	'reset-used': 'That reset link has already been used. Ask the DM for a new one.',
 	'reset-expired': 'That reset link has expired. Ask the DM for a new one.',
-	'email-taken': 'That email is already in use. Sign in instead, or ask the DM for a reset link.'
+	'username-taken': 'Someone already uses that username. Choose another one.'
 };

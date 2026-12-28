@@ -16,7 +16,7 @@
 
 <div class="head">
 	<h1>Library</h1>
-	<a class="button" href="/library/new">{data.dm ? 'Add an entry' : 'Suggest an entry'}</a>
+	<a class="button primary" href="/library/new">{data.dm ? 'Add an entry' : 'Suggest an entry'}</a>
 </div>
 
 {#if data.suggestions.length}
@@ -51,7 +51,7 @@
 		{#each data.entries as e (e.id)}
 			<li>
 				<a href="/library/{e.id}"><strong>{e.name}</strong></a>
-				<span class="mut src">{e.source}</span>
+				<span class="mut small">{e.source}</span>
 				<span class="mut line">{e.line}</span>
 				{#if e.summary}<span class="line">{e.summary}</span>{/if}
 			</li>
@@ -70,22 +70,19 @@
 {/if}
 
 <style>
-	h1 { font-size: clamp(30px, 5vw, 44px); }
-	h2 { font-size: 20px; margin-bottom: 8px; }
-	.head { display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: center; margin-bottom: 20px; }
-	.button, button { font: inherit; font-weight: 700; padding: 8px 16px; border-radius: 10px; border: 1px solid var(--acc); text-decoration: none; cursor: pointer; }
-	.button { background: var(--acc); color: var(--bg); }
-	button { background: transparent; color: var(--ink); }
-	.waiting { margin-bottom: 20px; }
+	.head { display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: center; margin-bottom: 24px; }
+	.waiting { display: grid; gap: 8px; margin-bottom: 24px; }
 	ul { list-style: none; margin: 0; padding: 0; }
-	.waiting li { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; padding: 6px 0; }
+	.waiting li { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; padding: 4px 0; }
 	.filters { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
-	.filters label { display: grid; gap: 2px; font-size: 15px; flex: 1 1 130px; }
+	.filters label { flex: 1 1 128px; font-size: var(--small); font-weight: 400; color: var(--mut); }
+	.filters input, .filters select { font-size: 17px; }
 	.filters .q { flex: 3 1 240px; }
-	input, select { font: inherit; width: 100%; padding: 8px 10px; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; }
-	.filters a { padding: 8px 0; }
-	.list li { display: grid; grid-template-columns: 1fr auto; gap: 0 14px; padding: 9px 0; border-top: 1px solid var(--line); }
+	.filters a { line-height: 40px; }
+	[role='status'] { margin: 24px 0 8px; }
+	.list li { display: grid; grid-template-columns: 1fr auto; gap: 0 16px; align-items: baseline; padding: 12px 0; border-top: 1px solid var(--line); }
+	.list a, .waiting a { text-decoration: none; }
+	.list a:hover, .waiting a:hover { text-decoration: underline; }
 	.line { grid-column: 1 / -1; }
-	.src { font-size: 15px; }
-	nav { display: flex; gap: 18px; justify-content: center; margin-top: 20px; }
+	nav { display: flex; gap: 20px; justify-content: center; margin-top: 24px; }
 </style>

@@ -1,7 +1,7 @@
 # Party ledger
 
-A self-hosted character platform for a 2014 5e campaign. It's the source of truth for every player character's build:
-it checks choices against the rules, calculates the core numbers, and (from slice 5) routes every build change through
+A self-hosted character platform for a 5e campaign that uses the 2024 rules. It's the source of truth for every player character's build:
+it checks choices against the rules, calculates the core numbers, and (from slice 6) routes every build change through
 DM approval, then produces a checklist for updating the D&D Beyond sheet so the VTT stays in sync.
 
 The full spec is in [SPEC.md](SPEC.md).
@@ -10,9 +10,9 @@ The full spec is in [SPEC.md](SPEC.md).
 
 | Part | Where |
 | --- | --- |
-| Rules engine: checker + calculator, 16 tests | `src/lib/rules/` |
+| Rules engine: checker + calculator | `src/lib/rules/` |
 | Database schema (all tables for v1) | `src/lib/server/db/schema.ts` |
-| SRD 5.1 seed from the open 5e-database JSON | `scripts/seed.ts` |
+| SRD seed from the open 5e-database JSON | `scripts/seed.ts` |
 | Party list and read-only character sheet | `src/routes/` |
 | Docker Compose: app, Caddy (HTTPS), nightly backups, Cloudflare Tunnel profile | `docker-compose.yml` |
 
@@ -20,7 +20,7 @@ The full spec is in [SPEC.md](SPEC.md).
 
 | Part | Where |
 | --- | --- |
-| Email and password sign-in, invite-only | `src/routes/login/`, `src/routes/invite/`, `src/lib/server/auth/` |
+| Username and password sign-in, invite-only | `src/routes/login/`, `src/routes/invite/`, `src/lib/server/auth/` |
 | Login rules (passwords, invites, wrong-guess limit), 13 tests | `src/lib/server/auth/core.ts`, `auth.test.ts` |
 | Sessions: HTTP-only, SameSite=Lax cookie, 30 days, server-side table | `src/lib/server/auth/store.ts`, `src/hooks.server.ts` |
 | Every page needs sign-in; `/admin` is DM-only | `src/hooks.server.ts` |
@@ -34,14 +34,47 @@ The full spec is in [SPEC.md](SPEC.md).
 | Library: search, filters, entry pages | `src/routes/library/` |
 | Add and edit form, with the fields each type needs | `src/lib/library/` |
 | Player suggestions: the DM approves them, or declines with a note | `src/routes/library/[id]/` |
-| Form checks, permissions and "in use" checks, 15 tests | `src/lib/server/library/core.ts`, `library.test.ts` |
-| Entry bonuses (AC, saves, skills, speed and so on) on the sheet, 8 tests | `src/lib/rules/calc.ts`, `effects.test.ts` |
+| Form checks, permissions and "in use" checks, 17 tests | `src/lib/server/library/core.ts`, `library.test.ts` |
+| Entry bonuses (AC, saves, skills, speed and so on) on the sheet | `src/lib/rules/calc.ts`, `effects.test.ts` |
 | SRD classes, class features, equipment and magic items | `scripts/seed.ts` |
 
 Updating from slice 2: run `npm run db:migrate`, then `npm run seed:no-sample`. A reseed resets the rules and text of SRD
 entries, and keeps their summary, link and homebrew tick. Your own entries aren't touched.
 
-The builder, approvals and level-ups come in slices 4–6 (see the spec's build plan).
+## What's in slice 4
+
+| Part | Where |
+| --- | --- |
+| 2024 rules: backgrounds, origin feats, prepared spells, weapon masteries and so on, 46 tests | `src/lib/rules/` |
+| SRD 5.2 content, with what each entry gives | `scripts/seed.ts`, `scripts/srd-2024.ts` |
+| Import of existing characters as drafts | `scripts/import-characters.ts` |
+| Draft review, allowed exceptions and players, 9 tests | `src/lib/server/party/`, `src/routes/characters/[id]/` |
+| Players fill in the open points of their draft, 17 tests | `src/lib/server/party/settle.ts`, `src/lib/characters/SettleForm.svelte` |
+
+### Updating from slice 3
+
+1. Stop the app, then run `npm run db:migrate`. It copies the database to `ledger-before-2024.db` beside it first. It
+   stops without changing anything if a real character was made with the 2014 rules.
+2. Run `npm run seed:no-sample`. This replaces the 2014 SRD entries. It stops if one of your own entries or characters
+   still uses one of them, and names it.
+3. If you have a `characters/import.json`, run `npm run import-characters`. The drafts are on the home page, for the DM
+   only. The `characters/` folder holds player data: git and the Docker image leave it out.
+
+To go back, stop the app, put the copy in place of `ledger.db` (delete `ledger.db-wal` and `ledger.db-shm` if they
+exist) and check out the older code.
+
+### Finishing an imported character
+
+1. On **Players**, invite the player if they don't have an account yet.
+2. Open the draft from the home page, pick the player and choose **Send to player**. Only you and they can see it.
+3. The player fills in what's open and sends it back, with a note if they like. **Take it back** ends that early and keeps
+   what they saved.
+4. Review what they changed, then accept it or return it with a note.
+
+The choices come from the library, which starts with SRD content only. For anything else, such as a subclass from the
+Player's Handbook, add the entry first, or let the player suggest it.
+
+The builder, approvals and level-ups come in slices 5–7 (see the spec's build plan).
 
 ## Run it locally
 
@@ -50,15 +83,15 @@ Needs Node 22.17 or newer.
 ```sh
 npm install
 cp .env.example .env          # then set SESSION_SECRET (see "Sign-in" below)
-npm test                      # rules engine + login rules tests, no database needed
+npm test                      # all unit tests, no database needed
 npm run db:generate           # creates ./drizzle migrations from the schema (commit this folder)
 npm run db:migrate            # creates ./data/ledger.db
 npm run seed                  # SRD content + one sample character
-npm run create-dm -- --email you@example.com --name "Your name"   # asks for your password
+npm run create-dm -- --name "Your username"   # asks for your password
 npm run dev                   # http://localhost:5173
 ```
 
-Open the app and sign in with the email and password you gave `create-dm`.
+Open the app and sign in with the username and password you gave `create-dm`.
 
 `npm run seed` downloads the SRD JSON from GitHub. If 5e-database has moved its files, set `SRD_BASE_URL` in `.env` to
 the raw folder that holds `5e-SRD-Spells.json`. Re-running the seed updates SRD rows and never touches your own entries
@@ -68,8 +101,8 @@ or characters. Use `npm run seed:no-sample` to skip the sample character.
 
 1. Set `SESSION_SECRET` in `.env` to a long random string. This works anywhere Node is installed, PowerShell included:
    `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`
-2. Create your DM account: `npm run create-dm -- --email you@example.com --name "Your name"`. It asks for the
-   password twice without showing it. Run it again with the same email any time to set a new DM password.
+2. Create your DM account: `npm run create-dm -- --name "Your username"`. It asks for the
+   password twice without showing it. Run it again with the same username any time to set a new DM password.
 3. Restart the app. The login page lists any setting that's still missing.
 
 No email service is needed: invites and password resets are links you send to players yourself.
@@ -77,7 +110,7 @@ No email service is needed: invites and password resets are links you send to pl
 ### Inviting players
 
 Open **Players** in the header (DM only) and choose **Create invite link**. Send the link to one player privately. On
-that page they choose their name, email and password, and the link stops working. Links expire after 7 days, and unused
+that page they choose a username and password, and the link stops working. Links expire after 7 days, and unused
 ones can be revoked on the same page.
 
 ### Forgotten passwords
@@ -93,12 +126,12 @@ invite lets them back in.
 ### How login is kept safe
 
 - Passwords are hashed with scrypt (built into Node, so there's no native package to build), each with its own salt.
-- After 5 wrong passwords for one email, or 20 from one address, sign-in pauses for 15 minutes. Behind Caddy the app
+- After 5 wrong passwords for one username, or 20 from one address, sign-in pauses for 15 minutes. Behind Caddy the app
   reads the visitor's address from `X-Forwarded-For` (set in `docker-compose.yml`); behind Cloudflare Tunnel, set
   `ADDRESS_HEADER=CF-Connecting-IP` in `.env`.
 - The cookie holds a random 256-bit token. The `sessions`, `invites` and `password_resets` tables only hold an HMAC of
   each token, keyed with `SESSION_SECRET`, so a copied database (or backup) can't be used to sign in or open a link.
-- A wrong email and a wrong password get the same message and take about the same time, so the login form doesn't
+- A wrong username and a wrong password get the same message and take about the same time, so the login form doesn't
   reveal who has an account.
 - Sign-in, sign-up and sign-out are form posts covered by SvelteKit's built-in origin check.
 
@@ -106,19 +139,52 @@ invite lets them back in.
 
 - A character's build is one JSON document (`Build` in `src/lib/rules/types.ts`). The database stores the last
   approved build and each proposed change; the rules read only the JSON, so rule changes never need a migration.
-- `checkBuild(build, lookup)` returns issues. Errors block submission; warnings (for example a proficiency
-  prerequisite the engine can't verify) go to the DM.
+- `checkBuild(build, lookup)` returns issues. `problems()` picks out the broken rules, and `toSettle()` the choices
+  nobody has made yet. Warnings (for example a proficiency prerequisite the engine can't verify) go to the DM.
+- The DM can allow a broken rule on one character. That is stored in the build with the exact message, so it lapses as
+  soon as the problem changes.
 - `computeSheet(build, lookup)` returns modifiers, saves, skills, passives, initiative, HP, an AC hint, spell DC and
   attack per class, and spell slots (single-class, multiclass and Warlock pact slots).
 - Content from outside the SRD is added as structured entries with a link to its wikidot page. A spell's `classes`
   list can include `class:subclass` (for example `fighter:eldritch-knight`) for subclass spell lists.
+
+## Share it from your own PC (Tailscale Funnel)
+
+Gives players a public HTTPS address without a server or router changes. The app is online only while the PC is awake and
+the app is running. Don't share `npm run dev` this way: it's for development only.
+
+1. Create `.env.funnel` with your own address (`tailscale status` shows the machine's name). It's read after `.env`:
+
+   ```sh
+   ORIGIN=https://your-pc.your-tailnet.ts.net
+   HOST=127.0.0.1
+   PORT=3000
+   ADDRESS_HEADER=X-Forwarded-For
+   XFF_DEPTH=1
+   ```
+
+2. `npm run build`, then `npm run start:funnel`.
+3. `tailscale funnel --bg 3000`. The first time, it links to a page where you allow Funnel. Turn it off with
+   `tailscale funnel reset`.
+
+Make invite links on the public address: links use the address you're on. The nightly backups in Docker don't cover this,
+so set up your own:
+
+### Backups without Docker
+
+`npm run backup` copies the database to `./backups`, also while the app runs. It checks the copy, keeps one per day and
+the newest 14, and notes each run in `backups/backup.log`. Run it daily from Windows Task Scheduler or cron, in the
+project folder. The copies hold player data, and they're on the same PC: copy them somewhere else too.
+
+To restore one, stop the app, rename `data/ledger.db` to keep it, delete `data/ledger.db-wal` and `data/ledger.db-shm`
+if they exist, copy the backup to `data/ledger.db` and start the app.
 
 ## Deploy (VPS now)
 
 1. Point a DNS name at the VPS, then set `DOMAIN` and the other values in `.env`.
 2. `docker compose up -d --build`
 3. Seed once: `docker compose exec app npx tsx scripts/seed.ts --no-sample`
-4. Create your DM account: `docker compose exec app npx tsx scripts/create-dm.ts --email you@example.com --name "Your name"`
+4. Create your DM account: `docker compose exec app npx tsx scripts/create-dm.ts --name "Your username"`
 
 Backups land in `./backups` nightly (newest 14 kept). Copy them off the machine as well.
 
@@ -131,6 +197,8 @@ Backups land in `./backups` nightly (newest 14 kept). Copy them off the machine 
 
 ## Content and licensing
 
-SRD 5.1 content comes from [5e-database](https://github.com/5e-bits/5e-database) and is used under the SRD's open
-licence. No text from paid books is bundled. Other entries hold structured fields, a one-line summary in your own
+This work includes material from the System Reference Document 5.2.1 ("SRD 5.2.1") by Wizards of the Coast LLC, available
+at https://www.dndbeyond.com/srd. The SRD 5.2.1 is licensed under the Creative Commons Attribution 4.0 International
+License, available at https://creativecommons.org/licenses/by/4.0/legalcode. The text is loaded from
+[5e-database](https://github.com/5e-bits/5e-database), with small typing errors corrected. No text from paid books is bundled. Other entries hold structured fields, a one-line summary in your own
 words, and a link to the full rules.
