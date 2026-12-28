@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { scryptSync } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import {
@@ -8,6 +9,7 @@ import {
 	hashPassword,
 	hashToken,
 	linkState,
+	needsRehash,
 	passwordProblem,
 	randomToken,
 	readConfig,
@@ -26,11 +28,21 @@ const EARLIER = new Date('2027-01-08T12:00:00Z');
 test('passwords hash with a fresh salt and verify only with the right password', async () => {
 	const a = await hashPassword('correct horse battery');
 	const b = await hashPassword('correct horse battery');
-	assert.match(a, /^scrypt\$32768\$8\$1\$[^$]+\$[^$]+$/);
+	assert.match(a, /^scrypt\$32768\$8\$3\$[^$]+\$[^$]+$/);
 	assert.notEqual(a, b, 'each hash gets its own salt');
 	assert.equal(await verifyPassword('correct horse battery', a), true);
 	assert.equal(await verifyPassword('correct horse batterY', a), false);
 	assert.equal(await verifyPassword('', a), false);
+});
+
+test('a password hashed with the older, cheaper setting still works and is marked for an upgrade', async () => {
+	const salt = Buffer.alloc(16, 7);
+	const key = scryptSync('correct horse battery', salt, 32, { N: 32768, r: 8, p: 1, maxmem: 2 ** 26 });
+	const old = ['scrypt', 32768, 8, 1, salt.toString('base64'), key.toString('base64')].join('$');
+	assert.equal(await verifyPassword('correct horse battery', old), true);
+	assert.equal(await verifyPassword('wrong horse battery', old), false);
+	assert.equal(needsRehash(old), true);
+	assert.equal(needsRehash(await hashPassword('correct horse battery')), false);
 });
 
 test('verifyPassword turns down malformed stored values instead of throwing', async () => {

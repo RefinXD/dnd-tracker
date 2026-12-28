@@ -7,6 +7,7 @@ import {
 	hashPassword,
 	hashToken,
 	inviteExpiry,
+	needsRehash,
 	randomToken,
 	resetExpiry,
 	sessionExpiry,
@@ -26,7 +27,16 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 export async function checkPassword(username: string, password: string) {
 	const user = db.select().from(schema.users).where(eq(schema.users.username, username)).get();
 	const ok = await verifyPassword(password, user?.passwordHash ?? (await dummyHash()));
-	return ok && user ? user : undefined;
+	if (!ok || !user) return undefined;
+	if (needsRehash(user.passwordHash)) {
+		const passwordHash = await hashPassword(password);
+		// Only if it's still the same hash: the password may have been reset in the meantime.
+		db.update(schema.users)
+			.set({ passwordHash })
+			.where(and(eq(schema.users.id, user.id), eq(schema.users.passwordHash, user.passwordHash)))
+			.run();
+	}
+	return user;
 }
 
 // ---- Joining with an invite ----
