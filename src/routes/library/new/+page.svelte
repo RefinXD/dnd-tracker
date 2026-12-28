@@ -18,9 +18,9 @@
 {/if}
 
 <style>
-	.back { display: inline-block; margin-bottom: 14px; color: var(--mut); text-decoration: none; }
-	h1 { font-size: clamp(28px, 5vw, 40px); margin-bottom: 14px; }
-	ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
-	li a { display: block; text-decoration: none; font-weight: 700; }
-	li a:hover, li a:focus-visible { border-color: var(--acc); outline: none; }
+	h1 { margin-bottom: 16px; }
+	p { margin-bottom: 16px; }
+	ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
+	li a { display: block; padding: 16px; text-decoration: none; font-weight: 500; transition: border-color var(--ease); }
+	li a:hover { border-color: var(--mut); }
 </style>

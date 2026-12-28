@@ -11,6 +11,5 @@
 <EntryForm type={data.type} values={form?.values ?? data.values} problems={form?.problems} species={data.species} originFeats={data.originFeats} subclasses={data.subclasses} sources={data.sources} dm={data.dm} locked={data.srd} submit={data.dm ? 'Save' : 'Send to the DM'} cancel="/library/{data.id}" />
 
 <style>
-	.back { display: inline-block; margin-bottom: 14px; color: var(--mut); text-decoration: none; }
-	h1 { font-size: clamp(28px, 5vw, 40px); margin-bottom: 14px; }
+	h1, p { margin-bottom: 16px; }
 </style>

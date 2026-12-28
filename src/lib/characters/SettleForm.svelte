@@ -28,7 +28,7 @@
 })}>
 	{#each sections as s (s.title)}
 		<section class="card">
-			<h3>{s.title}</h3>
+			<h2>{s.title}</h2>
 			{#if s.help}<p class="mut small">{s.help}</p>{/if}
 			<div class="fields">
 				{#each s.fields as f (f.name)}
@@ -83,22 +83,17 @@
 </form>
 
 <style>
-	form, .card, .fields { display: grid; gap: 12px; }
-	form { margin-top: 18px; }
-	h3 { font-size: 18px; }
-	p { margin: 0; }
-	.small { font-size: 15px; }
+	form, .card, .fields { display: grid; gap: 16px; }
+	form { margin: 16px 0 32px; }
+	.card { gap: 12px; }
 	.fields { grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); }
-	label { display: grid; gap: 4px; }
-	fieldset { grid-column: 1 / -1; margin: 0; border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; }
-	.level { margin: 8px 0 4px; color: var(--mut); font-weight: 700; font-size: 15px; }
-	.ticks { display: grid; gap: 2px 14px; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
-	.tick { display: flex; gap: 8px; align-items: center; padding: 3px 0; }
+	fieldset { grid-column: 1 / -1; margin: 0; border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; }
+	legend { padding: 0 4px; font-weight: 500; }
+	.level { margin: 12px 0 4px; font-size: var(--small); font-weight: 500; color: var(--mut); }
+	.ticks { display: grid; gap: 0 16px; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
+	.tick { display: flex; gap: 8px; align-items: center; min-height: 32px; font-weight: 400; }
 	.tick:has(:disabled) { color: var(--mut); }
-	input:not([type='checkbox']), select, textarea { font: inherit; width: 100%; padding: 8px 10px; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; }
-	button { font: inherit; cursor: pointer; border-radius: 10px; padding: 7px 16px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); width: fit-content; }
-	.primary { background: var(--acc); border-color: var(--acc); color: var(--bg); font-weight: 700; }
-	.bad { color: var(--bad); font-weight: 700; }
 	.confirm { border-color: var(--warn); }
-	.acts { display: flex; flex-wrap: wrap; gap: 10px; }
+	.confirm button { justify-self: start; }
+	.acts { display: flex; flex-wrap: wrap; gap: 12px; }
 </style>

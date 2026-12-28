@@ -204,21 +204,16 @@
 </form>
 
 <style>
-	form, details[open] { display: grid; gap: 14px; }
-	form { padding: 20px; }
-	label { display: grid; gap: 4px; font-weight: 700; align-content: start; }
-	input:not([type='checkbox'], [type='radio']), select, textarea { font: inherit; font-weight: 400; width: 100%; padding: 8px 10px; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; }
-	.row { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); }
-	.nums { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }
-	.num { font-size: 15px; align-content: end; }
-	.ticks { display: flex; flex-wrap: wrap; gap: 6px 18px; }
+	form, details[open] { display: grid; gap: 16px; }
+	.row { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); }
+	.nums { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+	.nums .num { font-size: var(--small); font-weight: 400; align-content: end; }
+	.nums input { font-size: 17px; }
+	.ticks { display: flex; flex-wrap: wrap; gap: 8px 20px; }
 	.tick { display: flex; gap: 8px; align-items: center; font-weight: 400; }
-	fieldset { border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px 14px; margin: 0; display: grid; gap: 10px; }
-	legend { font-weight: 700; padding: 0 6px; }
-	summary { font-weight: 700; cursor: pointer; }
-	p { margin: 0; }
-	.small { font-size: 15px; }
-	.bad { color: var(--bad); margin: 0; padding-left: 20px; }
+	fieldset { border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px 16px; margin: 0; display: grid; gap: 12px; }
+	legend { font-weight: 500; padding: 0 4px; }
+	summary { font-weight: 500; cursor: pointer; }
+	.bad { margin: 0; padding-left: 20px; }
 	.end { display: flex; gap: 16px; align-items: center; }
-	button { font: inherit; font-weight: 700; cursor: pointer; border-radius: 10px; padding: 8px 18px; border: 1px solid var(--acc); background: var(--acc); color: var(--bg); }
 </style>

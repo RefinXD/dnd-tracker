@@ -43,21 +43,21 @@
 	<ul class="rows">
 		{#each data.users as u (u.id)}
 			<li>
-				<span><strong>{u.name}</strong> {#if u.role === 'dm'}<span class="tag">DM</span>{/if} <span class="mut">{u.email}</span></span>
-				<span class="mut">joined {when(u.createdAt)}</span>
+				<span class="who"><span><strong>{u.name}</strong>{#if u.role === 'dm'}{' '}<span class="tag">DM</span>{/if}</span><span class="mut small">{u.email}</span></span>
+				<span class="mut small">Joined {when(u.createdAt)}</span>
 				{#if u.role === 'player'}
 					<span class="acts">
 					<form method="POST" action="?/reset" {@attach enhance(() => { copied = false; return async ({ update }) => update({ reset: false }); })}>
 						<input type="hidden" name="userId" value={u.id} />
-						<button class="quiet">Reset password</button>
+						<button class="compact">Reset password</button>
 					</form>
 					<form method="POST" action="?/remove" {@attach enhance(({ cancel }) => { if (!confirm(`Remove ${u.name}? They're signed out, and their characters stay in the party without an owner.`)) cancel(); })}>
 						<input type="hidden" name="userId" value={u.id} />
-						<button class="quiet">Remove</button>
+						<button class="compact">Remove</button>
 					</form>
 					</span>
 				{:else}
-					<span class="mut small">password: <code>npm run create-dm</code></span>
+					<span class="mut small">Change password: <code>npm run create-dm</code></span>
 				{/if}
 			</li>
 		{/each}
@@ -70,11 +70,11 @@
 		<ul class="rows">
 			{#each data.invites as i (i.id)}
 				<li>
-					<span>Created {when(i.createdAt)}</span>
-					<span class="mut">expires {when(i.expiresAt)}</span>
+					<span class="who">Created {when(i.createdAt)}</span>
+					<span class="mut small">Expires {when(i.expiresAt)}</span>
 					<form method="POST" action="?/revoke" {@attach enhance()}>
 						<input type="hidden" name="id" value={i.id} />
-						<button class="quiet">Revoke</button>
+						<button class="compact">Revoke</button>
 					</form>
 				</li>
 			{/each}
@@ -83,19 +83,15 @@
 {/if}
 
 <style>
-	h1 { font-size: clamp(30px, 5vw, 44px); margin-bottom: 20px; }
-	h2 { font-size: 22px; }
-	.block { display: grid; gap: 12px; margin-bottom: 18px; padding: 20px; }
-	p { margin: 0; }
-	button { font: inherit; cursor: pointer; border-radius: 10px; padding: 6px 14px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); }
-	.primary { background: var(--acc); border-color: var(--acc); color: #fff; font-weight: 700; }
-	.quiet { padding: 2px 10px; }
-	.link { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-	.link code { overflow-wrap: anywhere; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
-	.rows { list-style: none; margin: 0; padding: 0; display: grid; }
-	.rows li { display: grid; grid-template-columns: 1fr auto auto; gap: 12px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
-	.rows li:first-child { border-top: 0; }
+	h1 { margin-bottom: 24px; }
+	.block { display: grid; gap: 12px; margin-bottom: 16px; }
+	.block button { justify-self: start; }
+	.link { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+	.link code { overflow-wrap: anywhere; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; font-size: var(--small); }
+	.rows { list-style: none; margin: 0; padding: 0; }
+	.rows li { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 12px 0; border-top: 1px solid var(--line); }
+	.rows li:first-child { border-top: 0; padding-top: 0; }
+	.rows li:last-child { padding-bottom: 0; }
+	.who { flex: 1 1 240px; display: grid; overflow-wrap: anywhere; }
 	.acts { display: flex; gap: 8px; }
-	.small { font-size: 14px; }
-	.bad { color: var(--bad); }
 </style>

@@ -43,7 +43,7 @@
 
 {#if data.description}<div class="text">{data.description}</div>{/if}
 {#if data.srd}
-	<p class="mut credit">
+	<p class="mut small credit">
 		From the System Reference Document 5.2.1 by Wizards of the Coast LLC, under the
 		<a href="https://creativecommons.org/licenses/by/4.0/legalcode" target="_blank" rel="noreferrer">Creative Commons Attribution 4.0 licence ↗</a>.
 	</p>
@@ -63,22 +63,18 @@
 {/if}
 
 <style>
-	.back { display: inline-block; margin-bottom: 14px; color: var(--mut); text-decoration: none; }
-	h1 { font-size: clamp(28px, 5vw, 42px); overflow-wrap: anywhere; }
-	h2 { font-size: 20px; }
+	h1 { margin-bottom: 4px; }
 	.review { display: grid; gap: 12px; margin: 16px 0; }
-	.review p { margin: 0; }
-	.decline { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
-	.decline label { display: grid; gap: 4px; flex: 1 1 260px; }
-	input { font: inherit; padding: 8px 10px; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; }
-	button, .button { font: inherit; cursor: pointer; border-radius: 10px; padding: 7px 16px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); text-decoration: none; }
-	.primary { background: var(--acc); border-color: var(--acc); color: var(--bg); font-weight: 700; }
-	.sum { font-size: 20px; }
-	dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 20px; margin: 16px 0; }
+	[role] { margin: 16px 0; }
+	.decline { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+	.decline label { flex: 1 1 260px; }
+	.sum { margin: 24px 0; font-size: 20px; line-height: 1.4; }
+	dl { display: grid; grid-template-columns: auto 1fr; gap: 8px 24px; margin: 24px 0; }
 	dt { color: var(--mut); }
 	dd { margin: 0; overflow-wrap: anywhere; }
 	.text { white-space: pre-wrap; max-width: 70ch; }
-	.credit { font-size: 15px; max-width: 70ch; }
-	.acts { display: flex; gap: 12px; margin-top: 22px; }
-	.bad { color: var(--bad); font-weight: 700; }
+	.credit { max-width: 70ch; }
+	.text ~ p { margin-top: 24px; }
+	.acts { display: flex; gap: 12px; margin-top: 24px; }
+	@media (max-width: 600px) { dl { grid-template-columns: 1fr; gap: 0; } dd { margin-bottom: 12px; } dd:last-child { margin-bottom: 0; } }
 </style>
