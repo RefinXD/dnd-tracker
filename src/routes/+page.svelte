@@ -5,18 +5,19 @@
 
 {#if data.drafts.length}
 	<section aria-labelledby="drafts">
-		<h2 id="drafts">Drafts to review</h2>
-		<p class="mut">Imported characters. Only you can see them until you accept them.</p>
+		<h2 id="drafts">{data.dm ? 'Drafts to review' : 'Your character'}</h2>
+		<p class="mut">{data.dm ? 'Imported characters. Only you, and the player you send one to, can see them until you accept them.' : 'Only you and the DM can see this until the DM accepts it.'}</p>
 		<ul class="grid">
 			{#each data.drafts as c (c.id)}
 				<li>
 					<a class="card pc" href="/characters/{c.id}">
 						<span class="top"><strong>{c.name}</strong><span class="tag">Draft</span></span>
 						<span class="mut">{c.line}</span>
+						{#if c.holder === 'player'}<span class="mut">{data.dm ? `${c.state === 'returned' ? 'Returned to' : 'With'} ${c.owner}` : c.state === 'returned' ? 'The DM returned it with a note' : 'Fill in what is open, then send it to the DM'}</span>{:else if c.state === 'submitted'}<span class="good">{data.dm ? `${c.owner ?? 'A removed player'} sent it to you` : 'The DM is reviewing it'}</span>{/if}
 						{#if c.differences}<span class="bad">{count(c.differences, 'number')} different</span>{/if}
 						{#if c.problems}<span class="bad">{count(c.problems, 'rule problem')}</span>{/if}
 						{#if c.toSettle}<span class="warn">{c.toSettle} to settle</span>{/if}
-						{#if !c.differences && !c.problems && !c.toSettle}<span class="good">Ready to accept</span>{/if}
+						{#if !c.differences && !c.problems && !c.toSettle && c.yours}<span class="good">{data.dm ? 'Ready to accept' : 'Ready to send'}</span>{/if}
 					</a>
 				</li>
 			{/each}

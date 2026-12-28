@@ -39,7 +39,7 @@ interface Slot {
  * Shares the chosen items out over the slots so that as many as possible fit (bipartite matching), so nobody has to
  * say which pick came from where.
  */
-function assign(chosen: string[], slots: Slot[]): { unplaced: string[]; open: Slot[] } {
+function assign(chosen: string[], slots: Slot[]): { unplaced: string[]; open: Slot[]; spare: Slot[] } {
 	const ordered = [...slots.filter((s) => !s.optional), ...slots.filter((s) => s.optional)];
 	const holder: (string | undefined)[] = ordered.map(() => undefined);
 	const place = (item: string, tried: Set<number>): boolean =>
@@ -50,7 +50,7 @@ function assign(chosen: string[], slots: Slot[]): { unplaced: string[]; open: Sl
 			holder[i] = item;
 			return true;
 		});
-	return { unplaced: chosen.filter((c) => !place(c, new Set())), open: ordered.filter((s, i) => holder[i] === undefined && !s.optional) };
+	return { unplaced: chosen.filter((c) => !place(c, new Set())), open: ordered.filter((s, i) => holder[i] === undefined && !s.optional), spare: ordered.filter((s, i) => holder[i] === undefined && s.optional) };
 }
 
 const slotsFor = (label: string, pick: { count: number; from?: string[] } | undefined, optional = false): Slot[] =>
@@ -71,7 +71,7 @@ function openMessages(open: Slot[], what: string, taken: Set<string>): string[] 
 }
 
 /** What is wrong with the starting scores for this method, and what they cost in points. */
-function methodProblems(base: Scores, method: Build['abilityMethod']): { found: { code: string; message: string; path: string }[]; cost: number } {
+export function methodProblems(base: Scores, method: Build['abilityMethod']): { found: { code: string; message: string; path: string }[]; cost: number } {
 	const found: { code: string; message: string; path: string }[] = [];
 	let cost = 0;
 	if (method === 'point-buy') {
@@ -92,10 +92,31 @@ function methodProblems(base: Scores, method: Build['abilityMethod']): { found: 
 }
 
 /** Every way a background's bonuses can go: +2 and +1, or +1 to three. */
-function bonusSplits(among: Ability[] = ABILITIES): Partial<Scores>[] {
+export function bonusSplits(among: Ability[] = ABILITIES): Partial<Scores>[] {
 	const pairs = among.flatMap((x) => among.filter((y) => y !== x).map((y) => ({ [x]: 2, [y]: 1 })));
 	const threes = among.flatMap((x, i) => among.slice(i + 1).flatMap((y, k) => among.slice(i + k + 2).map((z) => ({ [x]: 1, [y]: 1, [z]: 1 }))));
 	return [...pairs, ...threes];
+}
+
+/** The chosen skills shared out over every pick: those that fit nowhere, and the picks still open (`spare`: may stay empty). */
+export function skillPicks(b: Build, lookup: Lookup) {
+	const entries = entriesOf(b, lookup);
+	const given = new Set(entries.flatMap((e) => e.effects?.skillProficiencies ?? []));
+	const slots = [
+		...b.classes.flatMap((c, i) => slotsFor(CLASSES[c.classId]?.name ?? c.classId, i ? CLASSES[c.classId]?.multiclassSkills : CLASSES[c.classId]?.skills)),
+		...entries.flatMap((e) => slotsFor(e.name, e.skillChoice, e.skillChoice?.orTool))
+	];
+	return assign([...new Set(b.skills)].filter((s) => s in SKILLS && !given.has(s)), slots);
+}
+
+/** How many cantrips and prepared spells a class has at its level, and how many spells a wizard's book holds at least. */
+export function spellCounts(b: Build, classId: string, lookup: Lookup): { cantrips: number; prepared: number; book: number } {
+	const c = b.classes.find((x) => x.classId === classId);
+	const rules = CLASSES[classId];
+	if (!c || !rules?.prepared) return { cantrips: 0, prepared: 0, book: 0 };
+	const extra = b.options.some((o) => o.classId === classId && ['Magician', 'Thaumaturge'].includes(o.name)) ? 1 : 0;
+	const savant = c.subclassId && lookup(c.subclassId)?.effects?.savant ? maxSpellLevel('full', c.level) : 0; // 2 at level 3, then 1 per new spell level
+	return { cantrips: (rules.cantrips?.[c.level - 1] ?? 0) + extra, prepared: rules.prepared[c.level - 1] ?? 0, book: classId === 'wizard' ? 6 + 2 * (c.level - 1) + savant : 0 };
 }
 
 export function checkBuild(b: Build, lookup: Lookup, opts: CheckOptions = DEFAULT_OPTIONS): Issue[] {
@@ -282,14 +303,8 @@ export function checkBuild(b: Build, lookup: Lookup, opts: CheckOptions = DEFAUL
 
 	function checkSkills() {
 		for (const s of b.skills) if (!(s in SKILLS)) add('unknown-skill', `"${s}" is not a skill.`, 'skills');
-		const entries = entriesOf(b, lookup);
-		const given = new Set(entries.flatMap((e) => e.effects?.skillProficiencies ?? []));
-		const slots = [
-			...b.classes.flatMap((c, i) => slotsFor(CLASSES[c.classId]?.name ?? c.classId, i ? CLASSES[c.classId]?.multiclassSkills : CLASSES[c.classId]?.skills)),
-			...entries.flatMap((e) => slotsFor(e.name, e.skillChoice, e.skillChoice?.orTool))
-		];
 		const known = skillProficiencies(b, lookup);
-		const skills = assign([...new Set(b.skills)].filter((s) => s in SKILLS && !given.has(s)), slots);
+		const skills = skillPicks(b, lookup);
 		for (const s of skills.unplaced) add('skill-source', `${skillName(s)}: no class, background or feature has a pick left that allows it.`, `skills.${s}`);
 		for (const m of openMessages(skills.open, 'skill', known)) missing('skill-missing', m, 'skills');
 
@@ -345,18 +360,17 @@ export function checkBuild(b: Build, lookup: Lookup, opts: CheckOptions = DEFAUL
 			const rules = CLASSES[c.classId];
 			if (!rules?.prepared) continue; // subclass casters such as Eldritch Knight aren't counted
 			const own = b.spells.filter((p) => p.classId === c.classId).map((p) => ({ ...p, level: lookup(p.spellId)?.level }));
-			const extra = b.options.some((o) => o.classId === c.classId && ['Magician', 'Thaumaturge'].includes(o.name)) ? 1 : 0;
+			const want = spellCounts(b, c.classId, lookup);
 			const count = (code: string, want: number, got: number, one: string, many: string) => {
 				if (got < want) missing(code, `${rules.name}: choose ${want - got} more ${want - got === 1 ? one : many}.`, `spells.${c.classId}`);
 				if (got > want) add(code, `${rules.name} ${c.level} has ${plural(want, one, many)}, not ${got}.`, `spells.${c.classId}`);
 			};
-			count('cantrip-count', (rules.cantrips?.[c.level - 1] ?? 0) + extra, own.filter((p) => p.level === 0).length, 'cantrip', 'cantrips');
+			count('cantrip-count', want.cantrips, own.filter((p) => p.level === 0).length, 'cantrip', 'cantrips');
 			const levelled = own.filter((p) => p.level);
 			const wizard = c.classId === 'wizard';
-			count('spell-count', rules.prepared[c.level - 1] ?? 0, (wizard ? levelled.filter((p) => p.prepared) : levelled).length, 'prepared spell', 'prepared spells');
+			count('spell-count', want.prepared, (wizard ? levelled.filter((p) => p.prepared) : levelled).length, 'prepared spell', 'prepared spells');
 			if (wizard) {
-				const savant = c.subclassId && lookup(c.subclassId)?.effects?.savant ? maxSpellLevel('full', c.level) : 0; // 2 at level 3, then 1 per new spell level
-				const size = 6 + 2 * (c.level - 1) + savant;
+				const size = want.book;
 				if (levelled.length < size) missing('spellbook', `The spellbook has ${levelled.length} of at least ${size} spells: add ${size - levelled.length}.`, 'spells.wizard'); // more is fine: spells can be copied in
 			}
 		}

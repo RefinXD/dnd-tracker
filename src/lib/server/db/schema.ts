@@ -15,6 +15,8 @@ export interface Imported {
 	from: string; // e.g. 'D&D Beyond'
 	numbers: TheirNumbers;
 	toSettle: string[]; // open questions the rules checker can't see
+	before?: Build; // the build when it was first sent to the player, to show what they changed
+	playerNote?: string;
 }
 
 /** The numbers on the other sheet; any it doesn't show are left out. */

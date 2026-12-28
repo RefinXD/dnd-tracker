@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { ABILITIES, ABILITY_NAMES } from '#lib/rules/data.ts';
 	import { enhance } from '$app/forms';
+	import SettleForm from '#lib/characters/SettleForm.svelte';
 	let { data, form } = $props();
 
 	const sign = (n: number) => (n >= 0 ? `+${n}` : `${n}`);
@@ -8,6 +9,9 @@
 	const skillName = (s: string) => s.replace(/-/g, ' ').replace(/^\w/, (c) => c.toUpperCase());
 	const methodName: Record<string, string> = { 'point-buy': 'point buy', 'standard-array': 'standard array', rolled: 'rolled', manual: 'set by DM' };
 
+	const players = $derived(data.pending ? [] : data.people.filter((p) => p.role === 'player'));
+	/** The player's form shows its own messages, next to its buttons. */
+	const filling = $derived(!data.pending && !data.dm && data.draft?.holder === 'player');
 	const counted = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
 	function byLevel<T extends { level: number }>(list: T[]) {
@@ -39,23 +43,71 @@
 		<div class="lvl"><span>Level</span><b>{s.level}</b></div>
 	</section>
 
-	{#if form && 'problem' in form}<p class="bad" role="alert">{form.problem}</p>{/if}
-	{#if form && 'done' in form}<p class="card" role="status">{form.done}</p>{/if}
+	{#if !filling && form && 'problem' in form}<p class="bad" role="alert">{form.problem}</p>{/if}
+	{#if !filling && form && 'done' in form}<p class="card" role="status">{form.done}</p>{/if}
 
 	{#if data.draft}
+		{const d = $derived(data.draft)}
 		<section class="card review" aria-labelledby="draft">
 			<h2 id="draft">Draft from {data.importedFrom}</h2>
-			<p class="mut">Only you can see this character until you accept it.</p>
-			{#if r.canAccept}
-				<form method="POST" action="?/accept" class="row" {@attach enhance()}>
-					{@render player()}
-					<button class="primary">Accept</button>
-				</form>
-				{#if r.toSettle.length}<p class="mut small">You can accept it now. What's left to settle stays listed on the character.</p>{/if}
+			{#if data.dm && d.holder === 'player'}
+				<p>{d.state === 'returned' ? `You returned it to ${data.owner}.` : `${data.owner} is filling in what's open.`} You can accept it once they send it back.</p>
+				{#if d.dmNote}<p class="pre"><b>Your note:</b> {d.dmNote}</p>{/if}
+				<form method="POST" action="?/takeBack" {@attach enhance()}><button>Take it back</button></form>
+			{:else if data.dm}
+				<p>{d.state === 'submitted' ? `${data.owner ?? 'A player who was removed'} sent it to you.` : 'Only you can see this character until you send it to a player or accept it.'}</p>
+				{#if d.playerNote}<p class="pre"><b>Player's note:</b> {d.playerNote}</p>{/if}
+				{#if d.state === 'submitted' && data.owner}
+					<form method="POST" action="?/return" class="row" {@attach enhance()}>
+						<label>Return it, with a note<input name="note" maxlength="1000" required /></label>
+						<button>Return to {data.owner}</button>
+					</form>
+				{:else if players.length}
+					<form method="POST" action="?/send" class="row" {@attach enhance()}>
+						<label>Let the player fill in what's open
+							<select name="owner" required>
+								<option value="">Pick a player</option>
+								{#each players as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
+							</select>
+						</label>
+						<button class={{ primary: r.toSettle.length }}>Send to player</button>
+					</form>
+				{:else}
+					<p><a href="/admin">Invite a player</a> to let them fill in what's open.</p>
+				{/if}
+				{#if r.canAccept}
+					<form method="POST" action="?/accept" class="row" {@attach enhance()}>
+						<input type="hidden" name="version" value={d.version} />
+						{@render player(d.state === 'submitted' ? 'Accept it, played by' : 'Or accept it as it is, played by')}
+						<button class={{ primary: d.state === 'submitted' || !r.toSettle.length }}>Accept</button>
+					</form>
+					{#if r.toSettle.length}<p class="mut small">If you accept it now, what's left to settle stays listed, and can only be filled in once the character builder is there.</p>{/if}
+				{:else}
+					<p>Before you accept it, resolve or allow {[r.differences.length && counted(r.differences.length, 'difference'), r.problems.length && counted(r.problems.length, 'rule problem')].filter(Boolean).join(' and ')}.</p>
+				{/if}
+			{:else if d.holder === 'player'}
+				{#if d.dmNote}<p class="pre"><b>The DM returned it:</b> {d.dmNote}</p>{/if}
+				<p>{d.sections.length ? "Fill in what's open below, then send it to the DM. You can save and come back later." : 'Nothing is open. Check the sheet, then send it to the DM.'}</p>
+				<p class="mut small">Only you and the DM can see this character until it's accepted. If something else is wrong, say so in your note.</p>
 			{:else}
-				<p>Resolve or allow {[r.differences.length && counted(r.differences.length, 'difference'), r.problems.length && counted(r.problems.length, 'rule problem')].filter(Boolean).join(' and ')} before you accept it.</p>
+				<p>The DM is reviewing it. You can change it again only if the DM returns it.</p>
+				{#if d.playerNote}<p class="pre"><b>Your note:</b> {d.playerNote}</p>{/if}
 			{/if}
 		</section>
+
+		{#if d.changes && (d.changes.choices.length || d.changes.numbers.length)}
+			<section class="card review" aria-labelledby="changes">
+				<h2 id="changes">{data.dm ? 'What the player changed' : 'What you changed'}</h2>
+				{#each [['Choice', d.changes.choices], ['Number', d.changes.numbers]] as const as [title, list] (title)}
+					{#if list.length}
+						<table>
+							<thead><tr><th>{title}</th><th>Before</th><th>After</th></tr></thead>
+							<tbody>{#each list as c (c.label)}<tr><th scope="row">{c.label}</th><td>{c.before || '–'}</td><td>{c.after || '–'}</td></tr>{/each}</tbody>
+						</table>
+					{/if}
+				{/each}
+			</section>
+		{/if}
 	{/if}
 
 	{@render issues('Different from ' + data.importedFrom, r.differences)}
@@ -87,10 +139,16 @@
 		</section>
 	{/if}
 
+	{#if data.draft && filling}
+		{#key data.draft.version}
+			<SettleForm sections={data.draft.sections} note={data.draft.playerNote} result={form} />
+		{/key}
+	{/if}
+
 	<section class="top">
 		<div class="card big">
 			<span class="mut">Armor class</span><b>{s.ac}</b>
-			<small class="mut">{s.acConfirmed ? (data.draft ? `from ${data.importedFrom}` : 'confirmed by DM') : `calculated hint, DM to confirm`}</small>
+			<small class="mut">{s.acConfirmed ? (data.draft ? (data.draft.changes?.numbers.some((n) => n.label === 'Armor class') ? 'calculated' : `from ${data.importedFrom}`) : 'confirmed by DM') : `calculated hint, DM to confirm`}</small>
 		</div>
 		<div class="card big"><span class="mut">Hit points</span><b>{s.hp}</b><small class="mut">maximum</small></div>
 		<div class="card big"><span class="mut">Initiative</span><b>{sign(s.initiative)}</b></div>
@@ -190,16 +248,16 @@
 		<section>
 			<h2>Player</h2>
 			<form method="POST" action="?/owner" class="row" {@attach enhance()}>
-				{@render player()}
+				{@render player('Played by')}
 				<button>Save</button>
 			</form>
 		</section>
 	{/if}
 {/if}
 
-{#snippet player()}
+{#snippet player(label: string)}
 	{#if !data.pending}
-		<label>Player
+		<label>{label}
 			<select name="owner">
 				<option value="">No player yet</option>
 				{#each data.people as p (p.id)}<option value={p.id} selected={p.id === data.ownerId}>{p.name}</option>{/each}
@@ -270,6 +328,11 @@
 	.issues h2, .bad { color: var(--bad); }
 	.settle { border-color: var(--warn); }
 	.settle h2 { color: var(--warn); }
+	table { border-collapse: collapse; width: 100%; }
+	th, td { text-align: left; vertical-align: top; padding: 5px 14px 5px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+	thead th { color: var(--mut); font-size: 15px; }
+	tbody th { width: 34%; font-weight: 400; }
+	tbody td { width: 33%; }
 	.row { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
 	.row label { display: grid; gap: 4px; flex: 0 1 340px; }
 	.inline { display: inline; }

@@ -1,16 +1,21 @@
 // Database side of characters and imported drafts. What a review looks for is in ./core.ts.
+import { createHash } from 'node:crypto';
 import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import { db, schema } from '../db/index.ts';
 import { loadContent } from '../content.ts';
 import type { Build } from '../../rules/types.ts';
 import type { Imported } from '../db/schema.ts';
 import { mergeAllowed, reviewBuild } from './core.ts';
+import { applyAnswers } from './settle.ts';
 
 const { characters, changeRequests, users } = schema;
 
+/** Who has to act on a draft. A player who is removed loses the character, so their draft goes back to the DM. */
+export type Holder = 'dm' | 'player';
+
 /**
- * Every character with its import, if it has one. `draft` means the DM hasn't accepted that import yet; only the DM may
- * see those. The other sheet's numbers matter only until then: afterwards the character changes here.
+ * Every character with its import, if it has one. `draft` is set until the DM accepts that import; only the DM and the
+ * character's player may see those. The other sheet's numbers matter only until then: afterwards the character changes here.
  */
 export function listParty(campaignId: string) {
 	return db
@@ -22,49 +27,129 @@ export function listParty(campaignId: string) {
 		.orderBy(asc(characters.isSample), sql`${characters.name} collate nocase`)
 		.all()
 		.map(({ character, owner, request }) => {
-			const draft = !character.build && request?.state === 'draft' ? request.proposed : null;
+			const open = !character.build && request && request.state !== 'approved' ? request : null;
 			const imported = request?.imported ?? null;
-			return { character, owner, draft, imported: draft || !imported ? imported : { ...imported, numbers: {} } };
+			const holder: Holder = open && character.ownerId && open.state !== 'submitted' ? 'player' : 'dm';
+			return {
+				character,
+				owner,
+				draft: open?.proposed ?? null,
+				state: open?.state ?? null,
+				holder,
+				dmNote: open?.dmNote ?? null,
+				imported: open || !imported ? imported : { ...imported, numbers: {} }
+			};
 		});
 }
 
+export type Listed = ReturnType<typeof listParty>[number];
 export const getCharacter = (campaignId: string, id: string) => listParty(campaignId).find((c) => c.character.id === id);
+
+/** Players see accepted characters, and their own drafts. */
+export const canSee = (me: { id: string; role: string }, c: Listed) => !c.draft || me.role === 'dm' || c.character.ownerId === me.id;
+
+/** Identifies a build, so that what the DM accepts is what they looked at. */
+export const versionOf = (b: Build) => createHash('sha256').update(JSON.stringify(b)).digest('hex').slice(0, 16);
+
+const theImport = (id: string) => and(eq(changeRequests.characterId, id), eq(changeRequests.kind, 'import'));
 
 /** Changes the build on the character's page: the draft before it's accepted, the approved build after. */
 export function changeBuild(campaignId: string, id: string, change: (b: Build) => Build): boolean {
 	return db.transaction((tx) => {
 		const c = getCharacter(campaignId, id);
-		if (c?.draft) return tx.update(changeRequests).set({ proposed: change(c.draft) }).where(and(eq(changeRequests.characterId, id), eq(changeRequests.kind, 'import'), eq(changeRequests.state, 'draft'))).run().changes === 1;
+		if (c?.draft) return tx.update(changeRequests).set({ proposed: change(c.draft) }).where(theImport(id)).run().changes === 1;
 		if (!c?.character.build) return false;
 		return tx.update(characters).set({ build: change(c.character.build), updatedAt: new Date() }).where(eq(characters.id, id)).run().changes === 1;
 	});
 }
 
-export type AcceptResult = 'accepted' | 'gone' | 'blocked' | 'no-such-player';
+/** Gives a draft to its player, to fill in what's open. The build as it is now is kept, to show what they change. */
+export function sendToPlayer(campaignId: string, id: string, playerId: string): 'sent' | 'gone' | 'no-such-player' {
+	return db.transaction((tx) => {
+		const c = getCharacter(campaignId, id);
+		if (!c?.draft || !c.imported || c.holder !== 'dm' || (c.state === 'submitted' && c.character.ownerId)) return 'gone';
+		if (!tx.select({ id: users.id }).from(users).where(and(eq(users.id, playerId), eq(users.campaignId, campaignId), eq(users.role, 'player'))).get()) return 'no-such-player';
+		tx.update(characters).set({ ownerId: playerId }).where(eq(characters.id, id)).run();
+		tx.update(changeRequests).set({ state: 'draft', dmNote: null, imported: { ...c.imported, before: c.imported.before ?? c.draft } }).where(theImport(id)).run();
+		return 'sent';
+	});
+}
 
-/** Makes a draft the character's approved build. Checks again first: the library may have changed since the page loaded. */
-export function acceptDraft(campaignId: string, id: string, ownerId: string | null): AcceptResult {
+/** Takes a draft back from its player. What they saved stays. */
+export function takeBack(campaignId: string, id: string): boolean {
+	return db.transaction((tx) => {
+		const c = getCharacter(campaignId, id);
+		if (!c?.draft || c.holder !== 'player') return false;
+		tx.update(characters).set({ ownerId: null }).where(eq(characters.id, id)).run();
+		return tx.update(changeRequests).set({ state: 'draft', dmNote: null }).where(theImport(id)).run().changes === 1;
+	});
+}
+
+export type SaveResult = { ok: true; open: number } | { ok: false; problems: string[] };
+
+/** Saves a player's answers. `open` counts what is still to settle or against the rules. */
+export function saveAnswers(campaignId: string, id: string, playerId: string, form: Record<string, string[]>, note: string): SaveResult {
+	return db.transaction((tx) => {
+		const c = getCharacter(campaignId, id);
+		if (!c?.draft || !c.imported?.before || c.holder !== 'player' || c.character.ownerId !== playerId) return { ok: false, problems: ['The DM has this character now, so nothing was saved.'] };
+		const { lookup, catalog } = loadContent(campaignId);
+		const answered = applyAnswers(c.imported.before, c.draft, form, { lookup, catalog: catalog() });
+		if (!answered.ok) return answered;
+		const imported = { ...c.imported, playerNote: note };
+		tx.update(changeRequests).set({ proposed: answered.build, imported }).where(theImport(id)).run();
+		tx.update(characters).set({ updatedAt: new Date() }).where(eq(characters.id, id)).run();
+		const r = reviewBuild(answered.build, lookup, imported);
+		return { ok: true, open: r.toSettle.length + r.problems.length };
+	});
+}
+
+/** Hands a draft to the DM. The player can't change it until it's returned. */
+export function submitDraft(campaignId: string, id: string, playerId: string): boolean {
+	return db.transaction((tx) => {
+		const c = getCharacter(campaignId, id);
+		if (!c?.draft || c.holder !== 'player' || c.character.ownerId !== playerId) return false;
+		return tx.update(changeRequests).set({ state: 'submitted', submittedAt: new Date() }).where(theImport(id)).run().changes === 1;
+	});
+}
+
+export function returnDraft(campaignId: string, id: string, note: string): boolean {
+	return db.transaction((tx) => {
+		const c = getCharacter(campaignId, id);
+		if (!c?.draft || c.state !== 'submitted' || !c.character.ownerId) return false;
+		return tx.update(changeRequests).set({ state: 'returned', dmNote: note }).where(theImport(id)).run().changes === 1;
+	});
+}
+
+export type AcceptResult = 'accepted' | 'gone' | 'with-player' | 'changed' | 'blocked' | 'no-such-player';
+
+/** Makes a draft the character's approved build. Checks again first: the draft or the library may have changed since the page loaded. */
+export function acceptDraft(campaignId: string, id: string, ownerId: string | null, version: string): AcceptResult {
 	return db.transaction((tx) => {
 		const c = getCharacter(campaignId, id);
 		if (!c?.draft) return 'gone';
+		if (c.holder === 'player') return 'with-player';
+		if (versionOf(c.draft) !== version) return 'changed';
 		if (!isMember(campaignId, ownerId)) return 'no-such-player';
 		if (!reviewBuild(c.draft, loadContent(campaignId).lookup, c.imported).canAccept) return 'blocked';
 		const now = new Date();
 		tx.update(characters).set({ build: c.draft, ownerId, updatedAt: now }).where(eq(characters.id, id)).run();
-		tx.update(changeRequests).set({ state: 'approved', decidedAt: now }).where(and(eq(changeRequests.characterId, id), eq(changeRequests.kind, 'import'))).run();
+		tx.update(changeRequests).set({ state: 'approved', decidedAt: now }).where(theImport(id)).run();
 		return 'accepted';
 	});
 }
 
 const isMember = (campaignId: string, userId: string | null) => userId === null || !!db.select({ id: users.id }).from(users).where(and(eq(users.id, userId), eq(users.campaignId, campaignId))).get();
 
-export function setOwner(campaignId: string, id: string, ownerId: string | null): boolean {
-	if (!isMember(campaignId, ownerId)) return false;
-	return db.update(characters).set({ ownerId }).where(and(eq(characters.campaignId, campaignId), eq(characters.id, id))).run().changes === 1;
+/** Sets who plays an accepted character. A draft changes hands with sendToPlayer and takeBack instead. */
+export function setOwner(campaignId: string, id: string, ownerId: string | null): 'saved' | 'draft' | 'no-such-player' {
+	if (!isMember(campaignId, ownerId)) return 'no-such-player';
+	if (getCharacter(campaignId, id)?.draft) return 'draft';
+	db.update(characters).set({ ownerId }).where(and(eq(characters.campaignId, campaignId), eq(characters.id, id))).run();
+	return 'saved';
 }
 
 /** People who can own a character, for the picker. */
-export const members = (campaignId: string) => db.select({ id: users.id, name: users.name }).from(users).where(eq(users.campaignId, campaignId)).orderBy(desc(users.role), asc(users.name)).all();
+export const members = (campaignId: string) => db.select({ id: users.id, name: users.name, role: users.role }).from(users).where(eq(users.campaignId, campaignId)).orderBy(desc(users.role), asc(users.name)).all();
 
 export interface ImportedCharacter {
 	build: Build;
@@ -73,8 +158,8 @@ export interface ImportedCharacter {
 	imported: Imported;
 }
 
-/** Adds a draft, or updates it if the DM hasn't accepted it yet. An accepted character is left alone. */
-export function saveDraft(campaignId: string, c: ImportedCharacter): 'added' | 'updated' | 'already accepted' {
+/** Adds a draft, or updates it while the DM still has it as imported. Once a player has had it, or it's accepted, it's left alone. */
+export function saveDraft(campaignId: string, c: ImportedCharacter): 'added' | 'updated' | 'already accepted' | 'already sent to a player' {
 	return db.transaction((tx) => {
 		const old = tx
 			.select({ request: changeRequests })
@@ -90,7 +175,8 @@ export function saveDraft(campaignId: string, c: ImportedCharacter): 'added' | '
 			tx.insert(changeRequests).values({ id: crypto.randomUUID(), characterId: id, kind: 'import', proposed: c.build, imported: c.imported }).run();
 			return 'added';
 		}
-		if (old.state !== 'draft') return 'already accepted';
+		if (old.state === 'approved') return 'already accepted';
+		if (old.imported?.before) return 'already sent to a player';
 		tx.update(characters).set({ ...text, updatedAt: new Date() }).where(eq(characters.id, old.characterId)).run();
 		tx.update(changeRequests).set({ proposed: mergeAllowed(c.build, old.proposed), imported: c.imported }).where(eq(changeRequests.id, old.id)).run();
 		return 'updated';

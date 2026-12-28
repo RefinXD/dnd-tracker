@@ -49,6 +49,7 @@ entries, and keeps their summary, link and homebrew tick. Your own entries aren'
 | SRD 5.2 content, with what each entry gives | `scripts/seed.ts`, `scripts/srd-2024.ts` |
 | Import of existing characters as drafts | `scripts/import-characters.ts` |
 | Draft review, allowed exceptions and players, 9 tests | `src/lib/server/party/`, `src/routes/characters/[id]/` |
+| Players fill in the open points of their draft, 17 tests | `src/lib/server/party/settle.ts`, `src/lib/characters/SettleForm.svelte` |
 
 ### Updating from slice 3
 
@@ -61,6 +62,17 @@ entries, and keeps their summary, link and homebrew tick. Your own entries aren'
 
 To go back, stop the app, put the copy in place of `ledger.db` (delete `ledger.db-wal` and `ledger.db-shm` if they
 exist) and check out the older code.
+
+### Finishing an imported character
+
+1. On **Players**, invite the player if they don't have an account yet.
+2. Open the draft from the home page, pick the player and choose **Send to player**. Only you and they can see it.
+3. The player fills in what's open and sends it back, with a note if they like. **Take it back** ends that early and keeps
+   what they saved.
+4. Review what they changed, then accept it or return it with a note.
+
+The choices come from the library, which starts with SRD content only. For anything else, such as a subclass from the
+Player's Handbook, add the entry first, or let the player suggest it.
 
 The builder, approvals and level-ups come in slices 5–7 (see the spec's build plan).
 

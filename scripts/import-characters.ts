@@ -1,5 +1,5 @@
 // Adds the characters in characters/import.json as drafts for the DM to review. That folder is private: it's not in git.
-// Safe to re-run: drafts that aren't accepted yet are updated, and accepted characters are never touched.
+// Safe to re-run: drafts the DM still has are updated. Drafts sent to a player and accepted characters are never touched.
 //
 //   npm run import-characters
 import { existsSync, readFileSync } from 'node:fs';
@@ -52,7 +52,7 @@ function main() {
 			if (wanted.length) throw new Error(`${c.build.name} uses entries the library doesn't have: ${wanted.join(', ')}. Nothing was imported.`);
 			const result = saveDraft(CAMPAIGN_ID, c);
 			const r = reviewBuild(c.build, lookup, c.imported);
-			console.log(`${c.build.name}: ${result}${result === 'already accepted' ? ', left alone' : `. ${r.differences.length} different, ${r.toSettle.length} to settle, ${r.problems.length} rule problems`}.`);
+			console.log(`${c.build.name}: ${result}${result.startsWith('already') ? ', left alone' : `. ${r.differences.length} different, ${r.toSettle.length} to settle, ${r.problems.length} rule problems`}.`);
 		}
 	});
 }

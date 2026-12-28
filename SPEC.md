@@ -87,8 +87,10 @@ On approval the app writes a checklist for that character, for example: *Set Wiz
 
 Characters that already exist in D&D Beyond come in once, through a private file that is never in the repo.
 
-- `characters/import.json` holds the builds, the numbers on their D&D Beyond sheets and any library entries they need. `npm run import-characters` turns each into a draft. Running it again updates drafts and never touches accepted characters.
-- Only the DM sees drafts. A draft shows the sheet, every number that differs from D&D Beyond, what is still to settle, and the rule problems.
+- `characters/import.json` holds the builds, the numbers on their D&D Beyond sheets and any library entries they need. `npm run import-characters` turns each into a draft. Running it again updates drafts the DM still has, and never touches one that was sent to a player or accepted.
+- A draft shows the sheet, every number that differs from D&D Beyond, what is still to settle, and the rule problems. Only the DM sees it, until they send it to its player.
+- The player gets a form with only the open points and broken rules, with legal options. They save as often as they like, then send it to the DM with an optional note. They can send it with something still open, after a warning.
+- The DM sees each changed choice and number, before and after, and accepts it or returns it with a note. Only one of them can act on a draft at a time.
 - The DM accepts a draft once each difference and rule problem is resolved or allowed. Open choices don't block it; they stay listed on the character.
 
 ## Users and access
@@ -98,7 +100,7 @@ Only people the DM has invited can create an account, and every page needs sign-
 | Role | Can do |
 | --- | --- |
 | DM (admin) | Everything: invite and remove players, manage the content library, approve or return requests and entries, edit any character, review imported drafts, tick checklists |
-| Player | Create characters (as a level 1 request), draft and submit changes to own characters, edit own notes and equipment, suggest entries, view the party's approved sheets |
+| Player | Create characters (as a level 1 request), fill in and send their own imported drafts, draft and submit changes to own characters, edit own notes and equipment, suggest entries, view the party's approved sheets |
 
 - **Invites:** the DM creates a one-time invite link from the admin page. The player opens it, picks a name, email and password, and the link stops working. Unused links expire after 7 days and can be revoked.
 - **Login:** email and password, hashed with scrypt. Repeated wrong passwords pause sign-in for 15 minutes.
@@ -138,7 +140,7 @@ Each slice ends in something usable; slice 1 is a read-only party view built on 
 1. **Foundation:** project, Drizzle schema, SRD seed script, rules module with tests, read-only character sheet, Docker Compose.
 2. **Login:** email and password, invites, sessions, roles.
 3. **Content library:** browse and search entries, DM add and edit form, player suggestions.
-4. **2024 rules and party import:** the move from the 2014 rules, and the existing party as drafts for the DM to accept.
+4. **2024 rules and party import:** the move from the 2014 rules, and the existing party as drafts that players complete and the DM accepts.
 5. **Character builder:** creation at any starting level with live checking, submitted as the first request.
 6. **Approvals:** DM queue with before/after diff, approve or return, D&D Beyond checklist.
 7. **Level-up:** level-up builder for single and multiclass characters.
