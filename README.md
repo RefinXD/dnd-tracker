@@ -31,7 +31,7 @@ The content-library forms, the builder, approvals and level-ups come in slices 3
 
 ## Run it locally
 
-Needs Node 22.6 or newer.
+Needs Node 22.17 or newer.
 
 ```sh
 npm install

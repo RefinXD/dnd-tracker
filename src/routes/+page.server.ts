@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
-import { db, schema } from '$lib/server/db/index.ts';
-import { CAMPAIGN_ID, loadContent } from '$lib/server/content.ts';
-import { CLASSES, blocking, checkBuild, computeSheet } from '$lib/rules/index.ts';
+import { db, schema } from '#lib/server/db/index.ts';
+import { CAMPAIGN_ID, loadContent } from '#lib/server/content.ts';
+import { CLASSES, blocking, checkBuild, computeSheet } from '#lib/rules/index.ts';
 
 export function load() {
 	const { lookup } = loadContent();

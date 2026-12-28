@@ -1,20 +1,20 @@
 // Login settings from .env, read at request time so a restart isn't needed to fix a typo in dev.
 import { error, type Cookies } from '@sveltejs/kit';
-import { env } from '$env/dynamic/private';
+import { SESSION_SECRET } from '$app/env/private';
 import { SESSION_COOKIE, readConfig, type AuthConfig } from './core.ts';
 import { createSession } from './store.ts';
 
 export function authConfig(): AuthConfig | undefined {
-	return readConfig(env).config;
+	return readConfig({ SESSION_SECRET }).config;
 }
 
 export function missingSettings(): string[] {
-	return readConfig(env).missing;
+	return readConfig({ SESSION_SECRET }).missing;
 }
 
 /** For routes that can't work without login settings: a 500 that says which .env values to fill in. */
 export function requireConfig(): AuthConfig {
-	const { config, missing } = readConfig(env);
+	const { config, missing } = readConfig({ SESSION_SECRET });
 	if (!config) error(500, `Login isn't set up. Fill in these values in .env and restart: ${missing.join(', ')}`);
 	return config;
 }

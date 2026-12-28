@@ -1,6 +1,6 @@
 import { error, fail } from '@sveltejs/kit';
-import { requireConfig } from '$lib/server/auth/config.ts';
-import { createInvite, createReset, listUsers, openInvites, removePlayer, revokeInvite } from '$lib/server/auth/store.ts';
+import { requireConfig } from '#lib/server/auth/config.ts';
+import { createInvite, createReset, listUsers, openInvites, removePlayer, revokeInvite } from '#lib/server/auth/store.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 // The DM's page: invite players, revoke unused links, make password reset links, remove players. src/hooks.server.ts already keeps others out.
