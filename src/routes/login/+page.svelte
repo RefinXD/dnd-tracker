@@ -13,7 +13,7 @@
 		</p>
 	{:else}
 		<form method="POST">
-			<label>Email <input name="email" type="email" autocomplete="username" required value={form?.email ?? ''} /></label>
+			<label>Username <input name="username" autocomplete="username" autocapitalize="none" required maxlength="64" value={form?.username ?? ''} /></label>
 			<label>Password <input name="password" type="password" autocomplete="current-password" required /></label>
 			{#if form?.message}<p class="bad" role="alert">{form.message}</p>{/if}
 			<button class="primary">Sign in</button>

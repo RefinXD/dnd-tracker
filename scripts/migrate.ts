@@ -2,6 +2,7 @@
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
+import { usernameOf } from '../src/lib/server/auth/core.ts';
 import { db } from '../src/lib/server/db/index.ts';
 
 const sqlite = db.$client;
@@ -24,9 +25,25 @@ function before2024() {
 	console.log(`Copied the database to ${copy} first.`);
 }
 
+/** Accounts used to have an email. Its place is taken by a username made from their name, and nothing of it is left in the file. */
+function afterEmails() {
+	const set = sqlite.prepare('update users set username = ? where id = ?');
+	const users = sqlite.prepare('select id, name, username from users').all() as { id: string; name: string; username: string }[];
+	for (const u of users) set.run(usernameOf(u.name) ?? u.username, u.id); // SQL's lower() only knows plain letters
+	try {
+		sqlite.exec('vacuum');
+		sqlite.pragma('wal_checkpoint(truncate)');
+	} catch {
+		console.log('The accounts are updated, but traces of the emails may stay in the file until it is compacted: something else is using the database.');
+	}
+	if (users.length) console.log(`Emails removed. Accounts now sign in with a username: ${users.map((u) => u.name).join(', ')}.`);
+}
+
 try {
 	before2024();
+	const hadEmails = has('users') && !!sqlite.prepare("select 1 from pragma_table_info('users') where name = 'email'").get();
 	migrate(db, { migrationsFolder: './drizzle' });
+	if (hadEmails) afterEmails();
 	console.log('Migrations applied.');
 	if (has('entries') && sqlite.prepare("select 1 from entries where srd = 1 and source = 'SRD 5.1'").get()) console.log('The library still holds the 2014 rules. Run npm run seed:no-sample next.');
 } catch (e) {

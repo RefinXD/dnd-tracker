@@ -1,10 +1,10 @@
 // Creates the DM's account, or resets its password. Run on the machine that holds the database:
-//   npm run create-dm -- --email you@example.com --name "Your name"
-//   docker compose exec app npx tsx scripts/create-dm.ts --email you@example.com --name "Your name"
-// The password is asked for twice and never shown. Running it again for the same email sets a new password.
+//   npm run create-dm -- --name "Your username"
+//   docker compose exec app npx tsx scripts/create-dm.ts --name "Your username"
+// The password is asked for twice and never shown. Running it again for the same username sets a new password.
 import { createInterface } from 'node:readline';
 import { CAMPAIGN_ID } from '../src/lib/server/content.ts';
-import { cleanName, normalizeEmail, passwordProblem } from '../src/lib/server/auth/core.ts';
+import { cleanName, passwordProblem } from '../src/lib/server/auth/core.ts';
 import { upsertDm } from '../src/lib/server/auth/store.ts';
 
 function arg(name: string): string | undefined {
@@ -42,10 +42,9 @@ function askHidden(questions: string[]): Promise<string[]> {
 }
 
 async function main() {
-	const email = normalizeEmail(arg('email'));
-	const name = cleanName(arg('name') ?? 'DM');
-	if (!email || !name) {
-		console.error('Usage: npm run create-dm -- --email you@example.com --name "Your name"');
+	const name = cleanName(arg('name'));
+	if (!name) {
+		console.error('Usage: npm run create-dm -- --name "Your username"');
 		process.exit(1);
 	}
 	const [password, confirm] = await askHidden(['Password for the DM account: ', 'Same password again: ']);
@@ -54,8 +53,8 @@ async function main() {
 		console.error(problem);
 		process.exit(1);
 	}
-	const result = await upsertDm({ email, password, name, campaignId: CAMPAIGN_ID });
-	console.log(result === 'created' ? `DM account created for ${email}. Sign in at /login.` : `Password reset for ${email}; it is the DM account and was signed out everywhere.`);
+	const result = await upsertDm({ password, name, campaignId: CAMPAIGN_ID });
+	console.log(result === 'created' ? `DM account created. Sign in at /login as ${name}.` : `Password reset for ${name}; it is the DM account and was signed out everywhere.`);
 }
 
 main().catch((e) => {

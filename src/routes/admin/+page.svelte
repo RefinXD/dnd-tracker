@@ -43,7 +43,7 @@
 	<ul class="rows">
 		{#each data.users as u (u.id)}
 			<li>
-				<span class="who"><span><strong>{u.name}</strong>{#if u.role === 'dm'}{' '}<span class="tag">DM</span>{/if}</span><span class="mut small">{u.email}</span></span>
+				<span class="who"><span><strong>{u.name}</strong>{#if u.role === 'dm'}{' '}<span class="tag">DM</span>{/if}</span></span>
 				<span class="mut small">Joined {when(u.createdAt)}</span>
 				{#if u.role === 'player'}
 					<span class="acts">

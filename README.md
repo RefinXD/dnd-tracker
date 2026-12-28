@@ -20,7 +20,7 @@ The full spec is in [SPEC.md](SPEC.md).
 
 | Part | Where |
 | --- | --- |
-| Email and password sign-in, invite-only | `src/routes/login/`, `src/routes/invite/`, `src/lib/server/auth/` |
+| Username and password sign-in, invite-only | `src/routes/login/`, `src/routes/invite/`, `src/lib/server/auth/` |
 | Login rules (passwords, invites, wrong-guess limit), 13 tests | `src/lib/server/auth/core.ts`, `auth.test.ts` |
 | Sessions: HTTP-only, SameSite=Lax cookie, 30 days, server-side table | `src/lib/server/auth/store.ts`, `src/hooks.server.ts` |
 | Every page needs sign-in; `/admin` is DM-only | `src/hooks.server.ts` |
@@ -87,11 +87,11 @@ npm test                      # all unit tests, no database needed
 npm run db:generate           # creates ./drizzle migrations from the schema (commit this folder)
 npm run db:migrate            # creates ./data/ledger.db
 npm run seed                  # SRD content + one sample character
-npm run create-dm -- --email you@example.com --name "Your name"   # asks for your password
+npm run create-dm -- --name "Your username"   # asks for your password
 npm run dev                   # http://localhost:5173
 ```
 
-Open the app and sign in with the email and password you gave `create-dm`.
+Open the app and sign in with the username and password you gave `create-dm`.
 
 `npm run seed` downloads the SRD JSON from GitHub. If 5e-database has moved its files, set `SRD_BASE_URL` in `.env` to
 the raw folder that holds `5e-SRD-Spells.json`. Re-running the seed updates SRD rows and never touches your own entries
@@ -101,8 +101,8 @@ or characters. Use `npm run seed:no-sample` to skip the sample character.
 
 1. Set `SESSION_SECRET` in `.env` to a long random string. This works anywhere Node is installed, PowerShell included:
    `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`
-2. Create your DM account: `npm run create-dm -- --email you@example.com --name "Your name"`. It asks for the
-   password twice without showing it. Run it again with the same email any time to set a new DM password.
+2. Create your DM account: `npm run create-dm -- --name "Your username"`. It asks for the
+   password twice without showing it. Run it again with the same username any time to set a new DM password.
 3. Restart the app. The login page lists any setting that's still missing.
 
 No email service is needed: invites and password resets are links you send to players yourself.
@@ -110,7 +110,7 @@ No email service is needed: invites and password resets are links you send to pl
 ### Inviting players
 
 Open **Players** in the header (DM only) and choose **Create invite link**. Send the link to one player privately. On
-that page they choose their name, email and password, and the link stops working. Links expire after 7 days, and unused
+that page they choose a username and password, and the link stops working. Links expire after 7 days, and unused
 ones can be revoked on the same page.
 
 ### Forgotten passwords
@@ -126,12 +126,12 @@ invite lets them back in.
 ### How login is kept safe
 
 - Passwords are hashed with scrypt (built into Node, so there's no native package to build), each with its own salt.
-- After 5 wrong passwords for one email, or 20 from one address, sign-in pauses for 15 minutes. Behind Caddy the app
+- After 5 wrong passwords for one username, or 20 from one address, sign-in pauses for 15 minutes. Behind Caddy the app
   reads the visitor's address from `X-Forwarded-For` (set in `docker-compose.yml`); behind Cloudflare Tunnel, set
   `ADDRESS_HEADER=CF-Connecting-IP` in `.env`.
 - The cookie holds a random 256-bit token. The `sessions`, `invites` and `password_resets` tables only hold an HMAC of
   each token, keyed with `SESSION_SECRET`, so a copied database (or backup) can't be used to sign in or open a link.
-- A wrong email and a wrong password get the same message and take about the same time, so the login form doesn't
+- A wrong username and a wrong password get the same message and take about the same time, so the login form doesn't
   reveal who has an account.
 - Sign-in, sign-up and sign-out are form posts covered by SvelteKit's built-in origin check.
 
@@ -184,7 +184,7 @@ if they exist, copy the backup to `data/ledger.db` and start the app.
 1. Point a DNS name at the VPS, then set `DOMAIN` and the other values in `.env`.
 2. `docker compose up -d --build`
 3. Seed once: `docker compose exec app npx tsx scripts/seed.ts --no-sample`
-4. Create your DM account: `docker compose exec app npx tsx scripts/create-dm.ts --email you@example.com --name "Your name"`
+4. Create your DM account: `docker compose exec app npx tsx scripts/create-dm.ts --name "Your username"`
 
 Backups land in `./backups` nightly (newest 14 kept). Copy them off the machine as well.
 

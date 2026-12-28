@@ -7,7 +7,7 @@
 A self-hosted web app becomes the source of truth for each player character's build in a 5e campaign that uses the 2024 rules. It checks choices against the rules, calculates the core numbers, and routes every build change through DM approval. D&D Beyond stays the VTT: after each approval the app produces a checklist to bring the D&D Beyond sheet in line.
 
 - **Why:** D&D Beyond only offers non-SRD feats, subclasses and spells if they are bought, and it has no homebrew classes.
-- **In v1:** content library, characters, rules checker and calculator, approval flow, D&D Beyond checklist, email and password login, Docker deploy.
+- **In v1:** content library, characters, rules checker and calculator, approval flow, D&D Beyond checklist, username and password login, Docker deploy.
 - **Not in v1:** live play state (current HP, spent slots, inventory, gold), dice rolling, a VTT, the initiative tracker, more than one campaign.
 
 ## Content library
@@ -102,8 +102,8 @@ Only people the DM has invited can create an account, and every page needs sign-
 | DM (admin) | Everything: invite and remove players, manage the content library, approve or return requests and entries, edit any character, review imported drafts, tick checklists |
 | Player | Create characters (as a level 1 request), fill in and send their own imported drafts, draft and submit changes to own characters, edit own notes and equipment, suggest entries, view the party's approved sheets |
 
-- **Invites:** the DM creates a one-time invite link from the admin page. The player opens it, picks a name, email and password, and the link stops working. Unused links expire after 7 days and can be revoked.
-- **Login:** email and password, hashed with scrypt. Repeated wrong passwords pause sign-in for 15 minutes.
+- **Invites:** the DM creates a one-time invite link from the admin page. The player opens it, picks a username and password, and the link stops working. Unused links expire after 7 days and can be revoked.
+- **Login:** username and password, hashed with scrypt. No email address is asked for or kept. Repeated wrong passwords pause sign-in for 15 minutes.
 - **Forgotten passwords:** the DM creates a one-time reset link that lasts 24 hours. No email service is needed.
 - **Sessions:** HTTP-only, Secure, SameSite=Lax cookie; server-side session table; 30-day expiry.
 - **Bootstrap:** the DM account is created from the command line with `npm run create-dm`.
@@ -118,7 +118,7 @@ One SvelteKit app over one SQLite file, packaged with Docker Compose so it moves
 | Table | Holds |
 | --- | --- |
 | campaigns | Name, ruleset (2024), house-rule switch (multiclassing) |
-| users | Email, password hash, display name, role |
+| users | Username, password hash, role |
 | invites | Token, created by, used by, expiry |
 | password_resets | Token, user, expiry |
 | sessions | Session ID, user, expiry |
@@ -138,7 +138,7 @@ One SvelteKit app over one SQLite file, packaged with Docker Compose so it moves
 Each slice ends in something usable; slice 1 is a read-only party view built on the real rules module.
 
 1. **Foundation:** project, Drizzle schema, SRD seed script, rules module with tests, read-only character sheet, Docker Compose.
-2. **Login:** email and password, invites, sessions, roles.
+2. **Login:** username and password, invites, sessions, roles.
 3. **Content library:** browse and search entries, DM add and edit form, player suggestions.
 4. **2024 rules and party import:** the move from the 2014 rules, and the existing party as drafts that players complete and the DM accepts.
 5. **Character builder:** creation at any starting level with live checking, submitted as the first request.

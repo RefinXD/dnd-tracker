@@ -9,8 +9,8 @@
 		<h1>You're invited</h1>
 		<p>The DM has invited you to the party ledger. Choose how you'll sign in; this link then stops working.</p>
 		<form method="POST">
-			<label>Your name <input name="name" autocomplete="nickname" required maxlength="64" value={form?.name ?? ''} /></label>
-			<label>Email <input name="email" type="email" autocomplete="username" required value={form?.email ?? ''} /></label>
+			<label>Username <input name="name" autocomplete="username" autocapitalize="none" required maxlength="64" value={form?.name ?? ''} /></label>
+			<p class="mut small">The name you sign in with. The rest of the party sees it too.</p>
 			<label>Password <input name="password" type="password" autocomplete="new-password" required minlength="10" /></label>
 			<label>Password again <input name="confirm" type="password" autocomplete="new-password" required minlength="10" /></label>
 			<p class="mut small">At least 10 characters. A short phrase is easier to remember than a jumble.</p>

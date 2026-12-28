@@ -50,13 +50,13 @@ export const users = sqliteTable(
 	{
 		id: text('id').primaryKey(),
 		campaignId: text('campaign_id').notNull().references(() => campaigns.id),
-		email: text('email').notNull(), // stored lower-cased
+		username: text('username').notNull(), // the name in the form it's looked up by, see usernameOf in src/lib/server/auth/core.ts
 		passwordHash: text('password_hash').notNull(), // scrypt, see src/lib/server/auth/core.ts
-		name: text('name').notNull(),
+		name: text('name').notNull(), // the username as they typed it
 		role: text('role', { enum: ['dm', 'player'] }).notNull().default('player'),
 		createdAt: created()
 	},
-	(t) => [uniqueIndex('users_email').on(t.email)]
+	(t) => [uniqueIndex('users_username').on(t.username)]
 );
 
 export const invites = sqliteTable('invites', {

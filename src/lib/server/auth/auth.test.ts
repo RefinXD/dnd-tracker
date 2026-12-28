@@ -8,11 +8,11 @@ import {
 	hashPassword,
 	hashToken,
 	linkState,
-	normalizeEmail,
 	passwordProblem,
 	randomToken,
 	readConfig,
 	signupWithInvite,
+	usernameOf,
 	verifyPassword,
 	type Role,
 	type SignupStore,
@@ -39,12 +39,13 @@ test('verifyPassword turns down malformed stored values instead of throwing', as
 	assert.equal(await verifyPassword('x', 'scrypt$abc$8$1$c2FsdA==$aGFzaA=='), false);
 });
 
-test('emails are trimmed and lower-cased; obvious non-emails are refused', () => {
-	assert.equal(normalizeEmail('  Vex@Example.COM '), 'vex@example.com');
-	assert.equal(normalizeEmail('no-at-sign'), undefined);
-	assert.equal(normalizeEmail('a@b'), undefined);
-	assert.equal(normalizeEmail('a b@c.de'), undefined);
-	assert.equal(normalizeEmail(undefined), undefined);
+test('usernames match whatever their capitals and spacing, and look-alike spellings are one name', () => {
+	assert.equal(usernameOf('  Vex   the Rogue '), 'vex the rogue');
+	assert.equal(usernameOf('VEX'), usernameOf('vex'));
+	assert.equal(usernameOf('Élan'), 'élan');
+	assert.equal(usernameOf('\uFF36ex'), 'vex'); // a full-width V
+	assert.equal(usernameOf('   '), undefined);
+	assert.equal(usernameOf(undefined), undefined);
 });
 
 test('password rules: length and a matching confirmation', () => {
@@ -59,6 +60,7 @@ test('names are trimmed and limited to 64 characters', () => {
 	assert.equal(cleanName('  Vex   the  Rogue '), 'Vex the Rogue');
 	assert.equal(cleanName('   '), undefined);
 	assert.equal(cleanName('x'.repeat(65)), undefined);
+	assert.equal(cleanName('Ve\u200Bx'), undefined); // an invisible character would let someone pass as Vex
 });
 
 test('linkState covers unknown, used, expired and good links', () => {
@@ -69,13 +71,13 @@ test('linkState covers unknown, used, expired and good links', () => {
 });
 
 function memoryStore() {
-	const users = new Map<string, { id: string; email: string; passwordHash: string; name: string; role: Role; campaignId: string }>();
+	const users = new Map<string, { id: string; username: string; passwordHash: string; name: string; role: Role; campaignId: string }>();
 	const invites = new Map<string, StoredInvite>();
 	let n = 0;
 	let race = false;
 	const store: SignupStore = {
 		findInvite: (h) => invites.get(h),
-		emailTaken: (e) => [...users.values()].some((u) => u.email === e),
+		usernameTaken: (n) => [...users.values()].some((u) => u.username === n),
 		createUser(u) {
 			const id = `u${++n}`;
 			users.set(id, { id, ...u });
@@ -91,15 +93,16 @@ function memoryStore() {
 	return { store, users, invites, setRace: () => (race = true) };
 }
 
-const input = (inviteHash: string, email = 'vex@example.com') => ({ inviteHash, email, passwordHash: 'h', name: 'Vex', campaignId: 'main', now: NOW });
+const input = (inviteHash: string, name = 'Vex') => ({ inviteHash, passwordHash: 'h', name, campaignId: 'main', now: NOW });
 
 test('a valid invite creates a player and is used up', () => {
 	const m = memoryStore();
 	m.invites.set('h1', { campaignId: 'main', usedBy: null, expiresAt: LATER });
 	assert.deepEqual(signupWithInvite(m.store, input('h1')), { ok: true, userId: 'u1' });
 	assert.equal(m.users.get('u1')!.role, 'player');
+	assert.deepEqual([m.users.get('u1')!.name, m.users.get('u1')!.username], ['Vex', 'vex']);
 	assert.equal(m.invites.get('h1')!.usedBy, 'u1');
-	assert.deepEqual(signupWithInvite(m.store, input('h1', 'other@example.com')), { ok: false, reason: 'invite-used' });
+	assert.deepEqual(signupWithInvite(m.store, input('h1', 'Other')), { ok: false, reason: 'invite-used' });
 });
 
 test('expired, unknown and other-campaign invites are refused without creating anyone', () => {
@@ -112,11 +115,11 @@ test('expired, unknown and other-campaign invites are refused without creating a
 	assert.equal(m.users.size, 0);
 });
 
-test('an email already in use is refused and the invite stays unused', () => {
+test('a username already in use is refused, capitals or not, and the invite stays unused', () => {
 	const m = memoryStore();
-	m.store.createUser({ email: 'vex@example.com', passwordHash: 'h', name: 'Vex', role: 'player', campaignId: 'main' });
+	m.store.createUser({ username: 'vex', passwordHash: 'h', name: 'Vex', role: 'player', campaignId: 'main' });
 	m.invites.set('h1', { campaignId: 'main', usedBy: null, expiresAt: LATER });
-	assert.deepEqual(signupWithInvite(m.store, input('h1')), { ok: false, reason: 'email-taken' });
+	assert.deepEqual(signupWithInvite(m.store, input('h1', 'VEX')), { ok: false, reason: 'username-taken' });
 	assert.equal(m.invites.get('h1')!.usedBy, null);
 });
 
