@@ -167,8 +167,17 @@ the app is running. Don't share `npm run dev` this way: it's for development onl
 3. `tailscale funnel --bg 3000`. The first time, it links to a page where you allow Funnel. Turn it off with
    `tailscale funnel reset`.
 
-Make invite links on the public address: links use the address you're on. The nightly backups only run in Docker, so copy
-`data/ledger.db` yourself, with the app stopped.
+Make invite links on the public address: links use the address you're on. The nightly backups in Docker don't cover this,
+so set up your own:
+
+### Backups without Docker
+
+`npm run backup` copies the database to `./backups`, also while the app runs. It checks the copy, keeps one per day and
+the newest 14, and notes each run in `backups/backup.log`. Run it daily from Windows Task Scheduler or cron, in the
+project folder. The copies hold player data, and they're on the same PC: copy them somewhere else too.
+
+To restore one, stop the app, rename `data/ledger.db` to keep it, delete `data/ledger.db-wal` and `data/ledger.db-shm`
+if they exist, copy the backup to `data/ledger.db` and start the app.
 
 ## Deploy (VPS now)
 

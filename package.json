@@ -27,6 +27,7 @@
 		"seed": "tsx scripts/seed.ts",
 		"seed:no-sample": "tsx scripts/seed.ts --no-sample",
 		"import-characters": "tsx scripts/import-characters.ts",
+		"backup": "node --env-file-if-exists=.env --import tsx scripts/backup.ts",
 		"create-dm": "tsx scripts/create-dm.ts"
 	},
 	"dependencies": {
