@@ -16,12 +16,12 @@ The app ships with SRD 5.1 content and grows one structured entry at a time; no 
 
 | Source | What is stored | Who adds it |
 | --- | --- | --- |
-| SRD 5.1 (open licence) | Full text: classes, the SRD subclass per class, races, backgrounds, feats, spells, equipment | Seed script, from the open 5e-database JSON |
+| SRD 5.1 (open licence) | Full text: classes and their features, the SRD subclass per class, races, backgrounds, feats, spells, equipment, magic items | Seed script, from the open 5e-database JSON |
 | Any other source | Structured fields plus a link to its wikidot page | DM directly; players by suggestion, DM approves |
 
 A structured entry holds:
 
-- Name, type (class feature, subclass, subclass feature, feat, spell, race, subrace, background, magic item), source book
+- Name, type (class feature, subclass, subclass feature, feat, spell, race, subrace, background, magic item, equipment), source book
 - Level, and for spells: school, casting time, range, components, duration, concentration, ritual
 - Which classes or subclasses can take it
 - Prerequisites the checker can test: minimum ability score, level, class, spellcasting ability, proficiency
@@ -106,7 +106,7 @@ One SvelteKit app over one SQLite file, packaged with Docker Compose so it moves
 | invites | Token, created by, used by, expiry |
 | password_resets | Token, user, expiry |
 | sessions | Session ID, user, expiry |
-| entries | Content library: type, name, source, structured fields as JSON, summary, wikidot URL, SRD flag, homebrew-in-D&D-Beyond flag, status (approved or suggested) |
+| entries | Content library: type, name, source, structured fields as JSON, summary, wikidot URL, SRD flag, homebrew-in-D&D-Beyond flag, status (approved, suggested or declined), DM note |
 | characters | Owner, name, approved build snapshot as JSON, notes, equipment |
 | change_requests | Character, kind (creation, level-up, fix), proposed build JSON, state, DM note, timestamps |
 | checklist_items | Character, request, text, linked entry, done |

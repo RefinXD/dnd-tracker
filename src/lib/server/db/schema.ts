@@ -65,6 +65,12 @@ export type EntryData = Omit<Entry, 'id' | 'type' | 'name'> & {
 	duration?: string;
 	concentration?: boolean;
 	ritual?: boolean;
+	// Equipment and magic items: shown, not used by the rules engine
+	category?: string;
+	cost?: string;
+	weight?: string;
+	rarity?: string;
+	attunement?: boolean;
 };
 
 export const entries = sqliteTable(
@@ -81,8 +87,9 @@ export const entries = sqliteTable(
 		description: text('description'), // full text: SRD entries only
 		wikidotUrl: text('wikidot_url'),
 		inDdbHomebrew: integer('in_ddb_homebrew', { mode: 'boolean' }).notNull().default(false),
-		status: text('status', { enum: ['approved', 'suggested'] }).notNull().default('approved'),
+		status: text('status', { enum: ['approved', 'suggested', 'declined'] }).notNull().default('approved'),
 		suggestedBy: text('suggested_by').references(() => users.id),
+		dmNote: text('dm_note'), // why a suggestion was declined
 		createdAt: created()
 	},
 	(t) => [index('entries_type').on(t.campaignId, t.type)]

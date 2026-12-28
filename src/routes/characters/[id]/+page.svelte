@@ -52,6 +52,7 @@
 		</div>
 		<div class="card big"><span class="mut">Hit points</span><b>{s.hp}</b><small class="mut">maximum</small></div>
 		<div class="card big"><span class="mut">Initiative</span><b>{sign(s.initiative)}</b></div>
+		{#if s.speed !== undefined}<div class="card big"><span class="mut">Speed</span><b>{s.speed}</b><small class="mut">feet</small></div>{/if}
 		<div class="card big"><span class="mut">Proficiency</span><b>{sign(s.proficiency)}</b></div>
 		<div class="card big"><span class="mut">Passive Perception</span><b>{s.passive.perception}</b></div>
 		<div class="card big"><span class="mut">Passive Insight</span><b>{s.passive.insight}</b></div>

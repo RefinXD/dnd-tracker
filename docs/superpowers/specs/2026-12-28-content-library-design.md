@@ -22,7 +22,8 @@ and gives the rules engine the structured fields it needs for the character buil
 
 - The form shows only the fields that fit the entry type. The server checks every field again.
 - New entry types: `class` and `equipment`. Classes come only from the seed; their mechanics stay in `CLASSES`.
-- Seeded equipment ids start with `item-` (the shield would otherwise replace the Shield spell).
+- Seeded equipment ids start with `item-` and magic items with `magic-item-` (the shield would otherwise replace the
+  Shield spell). The seed stops if two entries share an id.
 - The calculator adds bonuses from the race, subrace, background, feats and subclasses in a build: AC, initiative, HP per
   level, saves, skills, passives, extra skill or save proficiency, and speed.
 

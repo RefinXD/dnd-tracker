@@ -32,23 +32,23 @@
 **Produces:** `Entry.effects` gains `ac, initiative, hpPerLevel, speed: number`, `saves: Partial<Scores>`, `skills: Record<string, number>`,
 `passive`, `saveProficiencies: Ability[]`, `skillProficiencies: string[]`; `Entry.speed` (race base speed); `Sheet.speed?: number`;
 `entryEffects(b, lookup): Effects[]`; `skillProficiencies(b, lookup): Set<string>`.
-- [ ] Failing tests: each bonus reaches the sheet; a skill granted by a background allows expertise; racial ability bonuses are not counted twice
-- [ ] Implement, run `npm run test:rules`, commit
+- [x] Failing tests: each bonus reaches the sheet; a skill granted by a background allows expertise; racial ability bonuses are not counted twice
+- [x] Implement, run `npm run test:rules`, commit
 
 ### Task 2: Entry rules and database code
 **Files:** `src/lib/library/fields.ts`, `src/lib/server/library/{core,store}.ts`, `schema.ts` (`dmNote`, status `declined`, new data fields),
 migration 0002, test `src/lib/server/library/library.test.ts`
 **Produces:** `parseEntry(type, form, ctx)`, `toValues(row)`, `canSee`, `canEdit`, `entryIdsIn(build)`, `likePattern(q)`, `newEntryId(name)`;
 store functions `searchEntries, getEntry, saveNew, saveEdit, approve, decline, removeEntry, suggestionsFor, usesOf`
-- [ ] Failing tests for parsing per type, link safety, permissions, use checks, search escaping; implement; commit
+- [x] Failing tests for parsing per type, link safety, permissions, use checks, search escaping; implement; commit
 
 ### Task 3: Seed
 **Files:** `scripts/seed.ts`
-- [ ] Classes (plain id), features (`feature-`), equipment (`item-`), magic items (`magic-`); race speed and granted skills; `shield` stays the spell; commit
+- [x] Classes (plain id), features (`feature-`), equipment (`item-`), magic items (`magic-item-`); race speed and granted skills; `shield` stays the spell; commit
 
 ### Task 4: Pages
 **Files:** `src/routes/library/{+page,new/+page,[id]/+page,[id]/edit/+page}.{svelte,server.ts}`, `src/lib/library/EntryForm.svelte`, nav link, speed on the sheet
-- [ ] Browse, filters, paging, detail, form, suggest, approve, decline, delete; README and SPEC; commit
+- [x] Browse, filters, paging, detail, form, suggest, approve, decline, delete; README and SPEC; commit
 
 ### Task 5: Verify
-- [ ] Tests, type check, build, then the app as DM and as player on a scratch database, including a reseed
+- [x] Tests, type check, build, then the app as DM and as player on a scratch database, including a reseed
