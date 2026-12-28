@@ -1,0 +1,78 @@
+// An entry's structured fields as short label/value lines, for lists and the entry page.
+import { ABILITIES, ABILITY_NAMES, CLASSES } from '../rules/data.ts';
+import type { Entry, Scores } from '../rules/types.ts';
+import { TYPE_LABELS, ordinal, signed, skillName, spellLevel, type EntryType } from './fields.ts';
+
+interface Shown {
+	type: EntryType;
+	data: Omit<Entry, 'id' | 'type' | 'name'> & Record<string, unknown>;
+}
+type NameOf = (id: string) => string;
+
+const abilityList = (s: Partial<Scores> | undefined, show: (n: number) => string, join = ', ') =>
+	ABILITIES.filter((a) => s?.[a]).map((a) => `${ABILITY_NAMES[a]} ${show(s![a]!)}`).join(join);
+
+function classList(classes: string[] | undefined, nameOf: NameOf): string {
+	return (classes ?? [])
+		.map((c) => {
+			const [cls, sub] = c.split(':');
+			const name = CLASSES[cls]?.name ?? cls;
+			return sub ? `${name} (${nameOf(sub)})` : name;
+		})
+		.join(', ');
+}
+
+/** One line under the name in a list: "Spell · 3rd level · Sorcerer, Wizard". */
+export function shortLine({ type, data: d }: Shown): string {
+	const parts: (string | undefined)[] = [TYPE_LABELS[type]];
+	if (type === 'spell' && d.level !== undefined) parts.push(spellLevel(d.level));
+	if (type.endsWith('feature') && d.level) parts.push(`level ${d.level}`);
+	// Classes with the spell on their own list; ones that only get it through a subclass are on the entry page.
+	const all = d.classes ?? [];
+	const own = all.filter((c) => !c.includes(':'));
+	const classes = [...new Set((own.length ? own : all).map((c) => CLASSES[c.split(':')[0]]?.name ?? c))];
+	parts.push(classes.join(', '), d.category as string | undefined, d.rarity as string | undefined);
+	return parts.filter(Boolean).join(' · ');
+}
+
+export function facts({ type, data: d }: Shown, nameOf: NameOf): [string, string][] {
+	const e = d.effects ?? {};
+	const p = d.prereq ?? {};
+	const out: [string, string | undefined | false][] = [];
+	if (type === 'spell') {
+		out.push(['Level', d.level === undefined ? undefined : spellLevel(d.level)], ['School', d.school as string], ['Casting time', d.castingTime as string]);
+		out.push(['Range', d.range as string], ['Components', d.components as string], ['Duration', d.duration as string]);
+		out.push(['Concentration', !!d.concentration && 'Yes'], ['Ritual', !!d.ritual && 'Yes']);
+	} else if (d.level) out.push(['Gained at', `${ordinal(d.level)} level`]);
+	if (d.parent) out.push([type === 'subrace' ? 'Race' : 'Subclass', nameOf(d.parent)]);
+	out.push([type === 'spell' ? 'Who can take it' : 'Class', classList(d.classes, nameOf)]);
+	out.push(['Category', d.category as string], ['Rarity', d.rarity as string], ['Attunement', !!d.attunement && 'Required']);
+	out.push(['Cost', d.cost as string], ['Weight', d.weight as string]);
+
+	const needs = [
+		abilityList(p.abilities, String, ' and '),
+		abilityList(p.anyAbility, String, ' or '),
+		p.minLevel && `character level ${p.minLevel}`,
+		p.spellcasting && 'the ability to cast a spell',
+		p.proficiency && `${p.proficiency} proficiency`
+	];
+	out.push(['Needs', needs.filter(Boolean).join('; ')]);
+
+	const each = (m: Record<string, number | undefined> | undefined, label: (k: string) => string) =>
+		Object.entries(m ?? {}).filter(([, n]) => n).map(([k, n]) => `${label(k)} ${signed(n!)}`);
+	const bonuses = [
+		e.ac && `AC ${signed(e.ac)}`,
+		e.initiative && `initiative ${signed(e.initiative)}`,
+		e.hpPerLevel && `hit points ${signed(e.hpPerLevel)} per level`,
+		e.speed && `speed ${signed(e.speed)} ft.`,
+		...each(e.saves, (k) => `${ABILITY_NAMES[k as keyof Scores]} saves`),
+		...each(e.skills, skillName),
+		...each(e.passive, (k) => `passive ${skillName(k)}`)
+	];
+	const proficiencies = [...(e.saveProficiencies ?? []).map((a) => `${ABILITY_NAMES[a]} saves`), ...(e.skillProficiencies ?? []).map(skillName)];
+	out.push(['Speed', d.speed !== undefined && `${d.speed} ft.`]);
+	out.push(['Ability scores', [abilityList(e.abilityBonuses, signed), abilityList(e.abilities, signed)].filter(Boolean).join(', ')]);
+	out.push(['Bonuses', bonuses.filter(Boolean).join(', ')], ['Proficiencies', proficiencies.join(', ')]);
+	out.push(['Spellcasting', e.caster === 'third' && `One third of class level, using ${e.castAbility ? ABILITY_NAMES[e.castAbility] : 'no set ability'}`]);
+	return out.filter((x): x is [string, string] => !!x[1]);
+}

@@ -1,5 +1,5 @@
 // The rules checker. Returns every problem it finds; an empty list means the build is legal.
-import { casterOf, finalScores, maxSpellLevel, totalLevel } from './calc.ts';
+import { casterOf, finalScores, maxSpellLevel, skillProficiencies, totalLevel } from './calc.ts';
 import { ABILITIES, ABILITY_NAMES, CLASSES, POINT_BUY_COST, SKILLS, STANDARD_ARRAY } from './data.ts';
 import type { Build, Entry, Issue, Lookup, Scores } from './types.ts';
 
@@ -154,7 +154,8 @@ export function checkBuild(b: Build, lookup: Lookup, opts: CheckOptions = DEFAUL
 
 	// Skills
 	for (const s of b.skills) if (!(s in SKILLS)) add('unknown-skill', `"${s}" is not a skill.`, 'skills');
-	for (const s of b.expertise) if (!b.skills.includes(s)) add('expertise-without-proficiency', `Expertise in ${s} needs proficiency in it first.`, 'expertise');
+	const known = skillProficiencies(b, lookup);
+	for (const s of b.expertise) if (!known.has(s)) add('expertise-without-proficiency', `Expertise in ${s} needs proficiency in it first.`, 'expertise');
 
 	// Spells
 	const seen = new Set<string>();

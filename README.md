@@ -4,7 +4,7 @@ A self-hosted character platform for a 2014 5e campaign. It's the source of trut
 it checks choices against the rules, calculates the core numbers, and (from slice 5) routes every build change through
 DM approval, then produces a checklist for updating the D&D Beyond sheet so the VTT stays in sync.
 
-The full spec is in the "Campaign character platform spec" doc.
+The full spec is in [SPEC.md](SPEC.md).
 
 ## What's in slice 1
 
@@ -27,7 +27,21 @@ The full spec is in the "Campaign character platform spec" doc.
 | DM's Players page: invite links, password reset links, remove players | `src/routes/admin/`, `src/routes/reset/` |
 | DM account from the command line | `scripts/create-dm.ts` |
 
-The content-library forms, the builder, approvals and level-ups come in slices 3–6 (see the spec's build plan).
+## What's in slice 3
+
+| Part | Where |
+| --- | --- |
+| Library: search, filters, entry pages | `src/routes/library/` |
+| Add and edit form, with the fields each type needs | `src/lib/library/` |
+| Player suggestions: the DM approves them, or declines with a note | `src/routes/library/[id]/` |
+| Form checks, permissions and "in use" checks, 15 tests | `src/lib/server/library/core.ts`, `library.test.ts` |
+| Entry bonuses (AC, saves, skills, speed and so on) on the sheet, 8 tests | `src/lib/rules/calc.ts`, `effects.test.ts` |
+| SRD classes, class features, equipment and magic items | `scripts/seed.ts` |
+
+Updating from slice 2: run `npm run db:migrate`, then `npm run seed:no-sample`. A reseed resets the rules and text of SRD
+entries, and keeps their summary, link and homebrew tick. Your own entries aren't touched.
+
+The builder, approvals and level-ups come in slices 4–6 (see the spec's build plan).
 
 ## Run it locally
 

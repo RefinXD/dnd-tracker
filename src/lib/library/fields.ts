@@ -1,0 +1,61 @@
+// What each entry type is called and which fields it has. Shared by the form (browser) and its checks (server).
+import type { Entry } from '../rules/types.ts';
+
+export type EntryType = Entry['type'];
+
+export const TYPE_LABELS: Record<EntryType, string> = {
+	class: 'Class',
+	'class-feature': 'Class feature',
+	subclass: 'Subclass',
+	'subclass-feature': 'Subclass feature',
+	race: 'Race',
+	subrace: 'Subrace',
+	background: 'Background',
+	feat: 'Feat',
+	spell: 'Spell',
+	equipment: 'Equipment',
+	'magic-item': 'Magic item'
+};
+export const TYPES = Object.keys(TYPE_LABELS) as EntryType[];
+export const isType = (t: unknown): t is EntryType => typeof t === 'string' && Object.hasOwn(TYPE_LABELS, t);
+
+export type FieldGroup =
+	| 'spell' // level, class lists, school, casting time...
+	| 'class' // one class
+	| 'featureLevel'
+	| 'parentRace'
+	| 'parentSubclass'
+	| 'prereq'
+	| 'speed'
+	| 'racial'
+	| 'abilities' // fixed ability score increases
+	| 'effects'
+	| 'caster'
+	| 'item' // category, cost, weight
+	| 'magic'; // rarity, attunement
+
+/** Types that can be added in the app. Classes come only from the seed: their mechanics are code (CLASSES). */
+export const FIELDS: Partial<Record<EntryType, FieldGroup[]>> = {
+	spell: ['spell'],
+	feat: ['prereq', 'abilities', 'effects'],
+	subclass: ['class', 'caster', 'effects'],
+	'subclass-feature': ['parentSubclass', 'featureLevel'],
+	'class-feature': ['class', 'featureLevel'],
+	race: ['speed', 'racial', 'effects'],
+	subrace: ['parentRace', 'racial', 'effects'],
+	background: ['effects'],
+	'magic-item': ['item', 'magic', 'effects'],
+	equipment: ['item']
+};
+export const ADDABLE = Object.keys(FIELDS) as EntryType[];
+
+export const SCHOOLS = ['Abjuration', 'Conjuration', 'Divination', 'Enchantment', 'Evocation', 'Illusion', 'Necromancy', 'Transmutation'];
+export const RARITIES = ['Common', 'Uncommon', 'Rare', 'Very Rare', 'Legendary', 'Artifact', 'Varies'];
+
+export const ordinal = (n: number) => `${n}${['th', 'st', 'nd', 'rd'][n % 100 > 10 && n % 100 < 14 ? 0 : n % 10] ?? 'th'}`;
+export const spellLevel = (n: number) => (n === 0 ? 'Cantrip' : `${ordinal(n)} level`);
+export const skillName = (s: string) => s.replace(/-/g, ' ').replace(/^\w/, (c) => c.toUpperCase());
+export const signed = (n: number) => (n >= 0 ? `+${n}` : `${n}`);
+
+/** A form's values by field name. Every field can hold several values, as in a real form post. */
+export type FormValues = Record<string, string[]>;

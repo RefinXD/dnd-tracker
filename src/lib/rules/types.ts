@@ -65,6 +65,7 @@ export interface Build {
 export interface Entry {
 	id: string;
 	type:
+		| 'class'
 		| 'race'
 		| 'subrace'
 		| 'background'
@@ -73,9 +74,11 @@ export interface Entry {
 		| 'subclass'
 		| 'subclass-feature'
 		| 'class-feature'
-		| 'magic-item';
+		| 'magic-item'
+		| 'equipment';
 	name: string;
 	parent?: string; // subrace -> race id, subclass feature -> subclass id
+	speed?: number; // race: base walking speed in feet
 	level?: number; // spell level, or the level a feature arrives
 	classes?: string[]; // classes (or 'class:subclassId') that may take it
 	prereq?: {
@@ -85,12 +88,24 @@ export interface Entry {
 		spellcasting?: boolean;
 		proficiency?: string;
 	};
-	effects?: {
-		abilities?: Partial<Scores>; // fixed increases, e.g. Resilient handled as a choice instead
-		abilityBonuses?: Partial<Scores>; // racial bonuses for race/subrace entries
-		caster?: CasterKind; // for subclasses like Eldritch Knight ('third')
-		castAbility?: Ability;
-	};
+	effects?: Effects;
+}
+
+/** Numbers an entry adds to the sheet. */
+export interface Effects {
+	abilities?: Partial<Scores>; // fixed increases, e.g. Resilient handled as a choice instead
+	abilityBonuses?: Partial<Scores>; // racial bonuses for race/subrace entries
+	caster?: CasterKind; // for subclasses like Eldritch Knight ('third')
+	castAbility?: Ability;
+	ac?: number;
+	initiative?: number;
+	hpPerLevel?: number; // Tough, hill dwarf
+	speed?: number; // added to the race's speed
+	saves?: Partial<Scores>;
+	skills?: Record<string, number>; // skill -> bonus
+	passive?: Bonuses['passive'];
+	saveProficiencies?: Ability[];
+	skillProficiencies?: string[];
 }
 
 export type Lookup = (id: string) => Entry | undefined;

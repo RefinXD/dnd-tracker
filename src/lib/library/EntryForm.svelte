@@ -1,0 +1,194 @@
+<script lang="ts">
+	import { enhance } from '$app/forms';
+	import { ABILITIES, ABILITY_NAMES, CLASSES, SKILLS } from '#lib/rules/data.ts';
+	import { FIELDS, RARITIES, SCHOOLS, skillName, spellLevel, type EntryType, type FormValues } from './fields.ts';
+
+	interface Pick {
+		id: string;
+		name: string;
+		classes: string[];
+	}
+	interface Props {
+		type: EntryType;
+		values: FormValues;
+		problems?: string[];
+		races: Pick[];
+		subclasses: Pick[];
+		sources: string[];
+		dm: boolean;
+		/** SRD entry: only the summary, link and homebrew tick can change. */
+		locked?: boolean;
+		submit: string;
+		cancel: string;
+	}
+	let { type, values, problems = [], races, subclasses, sources, dm, locked = false, submit, cancel }: Props = $props();
+
+	const groups = $derived(locked ? [] : (FIELDS[type] ?? []));
+	const v = (name: string) => values[name]?.[0] ?? '';
+	const has = (name: string, value: string) => (values[name] ?? []).includes(value);
+	const classNames = Object.entries(CLASSES).map(([id, c]) => ({ id, name: c.name }));
+</script>
+
+{#snippet text(name: string, label: string, hint = '', max = 200)}
+	<label>{label}<input {name} value={v(name)} maxlength={max} placeholder={hint} /></label>
+{/snippet}
+{#snippet number(name: string, label: string, min: number, max: number)}
+	<label class="num">{label}<input type="number" {name} value={v(name)} {min} {max} step="1" /></label>
+{/snippet}
+{#snippet tick(name: string, label: string, value = 'on')}
+	<label class="tick"><input type="checkbox" {name} {value} checked={has(name, value)} />{label}</label>
+{/snippet}
+{#snippet select(name: string, label: string, options: { id: string; name: string }[])}
+	<label>{label}
+		<select {name}>
+			<option value="">Choose…</option>
+			{#each options as o (o.id)}<option value={o.id} selected={v(name) === o.id}>{o.name}</option>{/each}
+		</select>
+	</label>
+{/snippet}
+{#snippet scores(prefix: string, legend: string, min: number, max: number)}
+	<fieldset>
+		<legend>{legend}</legend>
+		<div class="nums">{#each ABILITIES as a}{@render number(`${prefix}.${a}`, ABILITY_NAMES[a], min, max)}{/each}</div>
+	</fieldset>
+{/snippet}
+
+<form method="POST" class="card" {@attach enhance(() => async ({ update }) => update({ reset: false }))}>
+	{#if problems.length}
+		<ul class="bad" role="alert">{#each problems as p}<li>{p}</li>{/each}</ul>
+	{/if}
+
+	{#if !locked}
+		<div class="row">
+			{@render text('name', 'Name', '', 100)}
+			<label>Source<input name="source" value={v('source')} maxlength="100" list="sources" placeholder="Book title or Homebrew" /></label>
+			<datalist id="sources">{#each sources as s}<option value={s}></option>{/each}</datalist>
+		</div>
+	{/if}
+	{@render text('summary', 'Summary, one line in your own words', '', 300)}
+	{@render text('wikidotUrl', 'Link to the full rules on wikidot', 'https://dnd5e.wikidot.com/…', 300)}
+
+	{#each groups as g (g)}
+		{#if g === 'spell'}
+			<div class="row">
+				{@render select('level', 'Level', Array.from({ length: 10 }, (_, i) => ({ id: String(i), name: spellLevel(i) })))}
+				{@render select('school', 'School', SCHOOLS.map((s) => ({ id: s, name: s })))}
+				{@render text('castingTime', 'Casting time', '1 action')}
+				{@render text('range', 'Range', '60 feet')}
+				{@render text('components', 'Components', 'V, S, M (a feather)', 300)}
+				{@render text('duration', 'Duration', '1 minute')}
+			</div>
+			<div class="ticks">{@render tick('concentration', 'Concentration')}{@render tick('ritual', 'Ritual')}</div>
+			<fieldset>
+				<legend>Classes that can take it</legend>
+				<div class="ticks">{#each classNames as c (c.id)}{@render tick('classes', c.name, c.id)}{/each}</div>
+			</fieldset>
+			<details open={!!values.subclassLists?.length}>
+				<summary>Only through a subclass</summary>
+				<div class="ticks">
+					{#each subclasses as s (s.id)}{#each s.classes as c (c)}{@render tick('subclassLists', `${s.name} (${CLASSES[c]?.name ?? c})`, `${c}:${s.id}`)}{/each}{/each}
+				</div>
+			</details>
+		{:else if g === 'class'}
+			{@render select('class', 'Class', classNames)}
+		{:else if g === 'featureLevel'}
+			{@render number('level', 'Level gained', 1, 20)}
+		{:else if g === 'parentRace'}
+			{@render select('parent', 'Race', races)}
+		{:else if g === 'parentSubclass'}
+			{@render select('parent', 'Subclass', subclasses)}
+		{:else if g === 'speed'}
+			{@render number('speed', 'Walking speed in feet', 0, 120)}
+		{:else if g === 'racial'}
+			{@render scores('racial', 'Racial ability bonuses', -4, 4)}
+		{:else if g === 'abilities'}
+			{@render scores('ability', 'Fixed ability score increases', 0, 4)}
+			<p class="mut small">Leave these blank if the player picks which score goes up.</p>
+		{:else if g === 'prereq'}
+			<details open={!!(v('minLevel') || v('proficiency') || v('spellcasting') || ABILITIES.some((a) => v(`prereq.${a}`)))}>
+				<summary>Prerequisites</summary>
+				{@render scores('prereq', 'Minimum ability scores', 1, 20)}
+				<div class="ticks">
+					<label class="tick"><input type="radio" name="prereqMode" value="all" checked={v('prereqMode') !== 'any'} />All of them</label>
+					<label class="tick"><input type="radio" name="prereqMode" value="any" checked={v('prereqMode') === 'any'} />Any one of them</label>
+				</div>
+				<div class="row">
+					{@render number('minLevel', 'Character level', 1, 20)}
+					{@render text('proficiency', 'Proficiency (the DM confirms it)', 'heavy armor', 100)}
+				</div>
+				{@render tick('spellcasting', 'Can cast at least one spell')}
+			</details>
+		{:else if g === 'caster'}
+			<fieldset>
+				<legend>Spellcasting</legend>
+				{@render tick('caster', 'Gives spellcasting at a third of the class level, like Eldritch Knight')}
+				{@render select('castAbility', 'Spellcasting ability', ABILITIES.map((a) => ({ id: a, name: ABILITY_NAMES[a] })))}
+			</fieldset>
+		{:else if g === 'item'}
+			<div class="row">
+				{@render text('category', 'Category', type === 'equipment' ? 'Martial Melee weapon' : 'Ring', 60)}
+				{@render text('cost', 'Cost', '15 gp', 40)}
+				{@render text('weight', 'Weight', '3 lb.', 40)}
+			</div>
+		{:else if g === 'magic'}
+			{@render select('rarity', 'Rarity', RARITIES.map((r) => ({ id: r, name: r })))}
+			{@render tick('attunement', 'Requires attunement')}
+		{:else if g === 'effects'}
+			<details open={Object.keys(values).some((k) => /^(ac|initiative|hpPerLevel|speedBonus|saveProf|skillProf|save\..*|skill\..*|passive\..*)$/.test(k) && v(k))}>
+				<summary>Bonuses on the character sheet</summary>
+				<p class="mut small">
+					{type === 'magic-item' ? "Saved with the item. Sheets don't count magic items yet." : 'Only bonuses that always apply. Put anything conditional in the summary.'}
+				</p>
+				<div class="nums">
+					{@render number('ac', 'Armor class', -10, 10)}
+					{@render number('initiative', 'Initiative', -10, 10)}
+					{@render number('hpPerLevel', 'Hit points per level', -5, 5)}
+					{@render number('speedBonus', 'Speed (feet)', -60, 60)}
+					{@render number('passive.perception', 'Passive Perception', -10, 10)}
+					{@render number('passive.insight', 'Passive Insight', -10, 10)}
+					{@render number('passive.investigation', 'Passive Investigation', -10, 10)}
+				</div>
+				{@render scores('save', 'Saving throw bonuses', -10, 10)}
+				<fieldset>
+					<legend>Saving throw proficiencies</legend>
+					<div class="ticks">{#each ABILITIES as a}{@render tick('saveProf', ABILITY_NAMES[a], a)}{/each}</div>
+				</fieldset>
+				<fieldset>
+					<legend>Skill proficiencies</legend>
+					<div class="ticks">{#each Object.keys(SKILLS) as s}{@render tick('skillProf', skillName(s), s)}{/each}</div>
+				</fieldset>
+				<fieldset>
+					<legend>Skill bonuses</legend>
+					<div class="nums">{#each Object.keys(SKILLS) as s}{@render number(`skill.${s}`, skillName(s), -10, 10)}{/each}</div>
+				</fieldset>
+			</details>
+		{/if}
+	{/each}
+
+	{#if dm}{@render tick('inDdbHomebrew', 'Already made as homebrew in D&D Beyond')}{/if}
+
+	<div class="end">
+		<button class="primary">{submit}</button>
+		<a href={cancel}>Cancel</a>
+	</div>
+</form>
+
+<style>
+	form, details[open] { display: grid; gap: 14px; }
+	form { padding: 20px; }
+	label { display: grid; gap: 4px; font-weight: 700; align-content: start; }
+	input:not([type='checkbox'], [type='radio']), select { font: inherit; font-weight: 400; width: 100%; padding: 8px 10px; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; }
+	.row { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); }
+	.nums { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }
+	.num { font-size: 15px; align-content: end; }
+	.ticks { display: flex; flex-wrap: wrap; gap: 6px 18px; }
+	.tick { display: flex; gap: 8px; align-items: center; font-weight: 400; }
+	fieldset { border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px 14px; margin: 0; display: grid; gap: 10px; }
+	legend { font-weight: 700; padding: 0 6px; }
+	summary { font-weight: 700; cursor: pointer; }
+	p { margin: 0; }
+	.small { font-size: 15px; }
+	.bad { color: var(--bad); margin: 0; padding-left: 20px; }
+	.end { display: flex; gap: 16px; align-items: center; }
+	button { font: inherit; font-weight: 700; cursor: pointer; border-radius: 10px; padding: 8px 18px; border: 1px solid var(--acc); background: var(--acc); color: var(--bg); }
+</style>

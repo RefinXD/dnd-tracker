@@ -22,7 +22,7 @@
 	<h1>{data.name}</h1>
 	<p class="card mut">This character is waiting for the DM to approve level 1.</p>
 {:else}
-	{@const s = data.sheet}
+	{const s = $derived(data.sheet)}
 	<section class="head">
 		<div>
 			<h1>{data.name} {#if data.isSample}<span class="tag">Sample</span>{/if}</h1>
@@ -39,7 +39,7 @@
 			<h2>Rule problems</h2>
 			<ul>
 				{#each data.issues as i}
-					<li class:warn={i.severity === 'warning'}>{i.message}</li>
+					<li class={{ warn: i.severity === 'warning' }}>{i.message}</li>
 				{/each}
 			</ul>
 		</section>
@@ -52,6 +52,7 @@
 		</div>
 		<div class="card big"><span class="mut">Hit points</span><b>{s.hp}</b><small class="mut">maximum</small></div>
 		<div class="card big"><span class="mut">Initiative</span><b>{sign(s.initiative)}</b></div>
+		{#if s.speed !== undefined}<div class="card big"><span class="mut">Speed</span><b>{s.speed}</b><small class="mut">feet</small></div>{/if}
 		<div class="card big"><span class="mut">Proficiency</span><b>{sign(s.proficiency)}</b></div>
 		<div class="card big"><span class="mut">Passive Perception</span><b>{s.passive.perception}</b></div>
 		<div class="card big"><span class="mut">Passive Insight</span><b>{s.passive.insight}</b></div>
@@ -68,7 +69,7 @@
 						<span class="mut">{ABILITY_NAMES[a]}</span>
 						<b>{sign(s.mods[a])}</b>
 						<span>{s.scores[a]}</span>
-						<span class="save" class:prof={s.saves[a].proficient}>Save {sign(s.saves[a].bonus)}</span>
+						<span class={['save', { prof: s.saves[a].proficient }]}>Save {sign(s.saves[a].bonus)}</span>
 					</div>
 				{/each}
 			</div>
@@ -76,7 +77,7 @@
 			<h2>Skills</h2>
 			<ul class="skills">
 				{#each Object.entries(s.skills) as [name, k]}
-					<li class:prof={k.proficient}>
+					<li class={{ prof: k.proficient }}>
 						<span class="dot" aria-label={k.expertise ? 'expertise' : k.proficient ? 'proficient' : 'not proficient'}>{k.expertise ? '◆' : k.proficient ? '●' : '○'}</span>
 						<span>{skillName(name)} <small class="mut">{k.ability}</small></span>
 						<b>{sign(k.bonus)}</b>
