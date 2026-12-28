@@ -148,6 +148,28 @@ invite lets them back in.
 - Content from outside the SRD is added as structured entries with a link to its wikidot page. A spell's `classes`
   list can include `class:subclass` (for example `fighter:eldritch-knight`) for subclass spell lists.
 
+## Share it from your own PC (Tailscale Funnel)
+
+Gives players a public HTTPS address without a server or router changes. The app is online only while the PC is awake and
+the app is running. Don't share `npm run dev` this way: it's for development only.
+
+1. Create `.env.funnel` with your own address (`tailscale status` shows the machine's name). It's read after `.env`:
+
+   ```sh
+   ORIGIN=https://your-pc.your-tailnet.ts.net
+   HOST=127.0.0.1
+   PORT=3000
+   ADDRESS_HEADER=X-Forwarded-For
+   XFF_DEPTH=1
+   ```
+
+2. `npm run build`, then `npm run start:funnel`.
+3. `tailscale funnel --bg 3000`. The first time, it links to a page where you allow Funnel. Turn it off with
+   `tailscale funnel reset`.
+
+Make invite links on the public address: links use the address you're on. The nightly backups only run in Docker, so copy
+`data/ledger.db` yourself, with the app stopped.
+
 ## Deploy (VPS now)
 
 1. Point a DNS name at the VPS, then set `DOMAIN` and the other values in `.env`.
