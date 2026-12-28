@@ -40,7 +40,8 @@ export function readConfig(env: Record<string, string | undefined>): { config?: 
 
 // ---- Passwords: scrypt from Node itself, so there's no native package to build. ----
 
-const SCRYPT = { N: 2 ** 15, r: 8, p: 1, keylen: 32 };
+/** One of the settings OWASP recommends for scrypt: 32 MB of memory, three times over. */
+const SCRYPT = { N: 2 ** 15, r: 8, p: 3, keylen: 32 };
 
 function scryptAsync(password: string, salt: Buffer, keylen: number, opts: ScryptOptions): Promise<Buffer> {
 	return new Promise((resolve, reject) => scrypt(password, salt, keylen, opts, (err, key) => (err ? reject(err) : resolve(key))));
@@ -65,6 +66,9 @@ export async function verifyPassword(password: string, stored: string): Promise<
 	const key = await scryptAsync(password.normalize('NFKC'), Buffer.from(salt, 'base64'), expected.length, scryptOpts(N, R, P));
 	return timingSafeEqual(key, expected);
 }
+
+/** Whether a hash was made with other settings than today's. A new one needs the password itself, so that happens at sign-in. */
+export const needsRehash = (stored: string) => !stored.startsWith(`scrypt$${SCRYPT.N}$${SCRYPT.r}$${SCRYPT.p}$`);
 
 /** A real hash of a random password, checked when a username isn't found so the answer takes as long either way. */
 let dummy: Promise<string> | undefined;

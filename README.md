@@ -125,7 +125,8 @@ invite lets them back in.
 
 ### How login is kept safe
 
-- Passwords are hashed with scrypt (built into Node, so there's no native package to build), each with its own salt.
+- Passwords are hashed with scrypt (built into Node, so there's no native package to build) at a setting OWASP
+  recommends, each with its own salt. A hash made with an older setting is upgraded when its owner next signs in.
 - After 5 wrong passwords for one username, or 20 from one address, sign-in pauses for 15 minutes. Behind Caddy the app
   reads the visitor's address from `X-Forwarded-For` (set in `docker-compose.yml`); behind Cloudflare Tunnel, set
   `ADDRESS_HEADER=CF-Connecting-IP` in `.env`.
