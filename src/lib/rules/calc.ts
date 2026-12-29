@@ -14,9 +14,24 @@ export function entriesOf(b: Build, lookup: Lookup): Entry[] {
 
 export const entryEffects = (b: Build, lookup: Lookup): Effects[] => entriesOf(b, lookup).flatMap((e) => e.effects ?? []);
 
-/** Skills the player chose plus those an entry grants. */
-export const skillProficiencies = (b: Build, lookup: Lookup): Set<string> =>
+/** Skills the player chose plus those an entry grants. Only a `skillOrExpertise` pick is left out: it depends on these. */
+export const skillsExceptFeatSkill = (b: Build, lookup: Lookup): Set<string> =>
 	new Set([...b.skills, ...entryEffects(b, lookup).flatMap((e) => e.skillProficiencies ?? [])]);
+
+export const skillProficiencies = (b: Build, lookup: Lookup): Set<string> =>
+	new Set([...skillsExceptFeatSkill(b, lookup), ...b.feats.flatMap((f) => f.skill ?? [])]);
+
+/** Skills with expertise: chosen, or picked inside a feat when something else already gives the proficiency. */
+export function expertSkills(b: Build, lookup: Lookup): Set<string> {
+	const known = skillsExceptFeatSkill(b, lookup);
+	const expert = new Set(b.expertise);
+	for (const { skill } of b.feats) {
+		if (!skill) continue;
+		if (known.has(skill)) expert.add(skill);
+		known.add(skill);
+	}
+	return expert;
+}
 
 const total = (effects: Effects[], pick: (e: Effects) => number | undefined) => effects.reduce((n, e) => n + (pick(e) ?? 0), 0);
 
@@ -164,7 +179,8 @@ export function computeSheet(b: Build, lookup: Lookup): Sheet {
 
 	const effects = entryEffects(b, lookup);
 
-	const saveProf = new Set<Ability>([...(CLASSES[b.classes[0]?.classId]?.saves ?? []), ...effects.flatMap((e) => e.saveProficiencies ?? [])]);
+	const raisedSaves = b.feats.filter((f) => lookup(f.featId)?.saveFromRaise).flatMap((f) => ABILITIES.filter((a) => f.asi?.[a]));
+	const saveProf = new Set<Ability>([...(CLASSES[b.classes[0]?.classId]?.saves ?? []), ...effects.flatMap((e) => e.saveProficiencies ?? []), ...raisedSaves]);
 	const saves = Object.fromEntries(
 		ABILITIES.map((a) => {
 			const p = saveProf.has(a);
@@ -173,12 +189,13 @@ export function computeSheet(b: Build, lookup: Lookup): Sheet {
 	) as Sheet['saves'];
 
 	const known = skillProficiencies(b, lookup);
+	const expert = expertSkills(b, lookup);
 	const jack = b.classes.some((c) => c.classId === 'bard' && c.level >= 2); // Jack of All Trades
 	const orders = b.options.flatMap((o) => ORDER_SKILLS[o.name] ?? []);
 	const skills: Sheet['skills'] = {};
 	for (const [skill, ability] of Object.entries(SKILLS)) {
 		const p = known.has(skill);
-		const e = p && b.expertise.includes(skill);
+		const e = p && expert.has(skill);
 		const half = !p && jack;
 		const fromProf = e ? prof * 2 : p ? prof : half ? Math.floor(prof / 2) : 0;
 		const fromOrder = orders.includes(skill) ? Math.max(1, mods.wis) : 0;

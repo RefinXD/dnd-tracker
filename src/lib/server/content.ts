@@ -1,6 +1,7 @@
 import { and, eq } from 'drizzle-orm';
 import { db, schema } from './db/index.ts';
-import type { Entry, Lookup } from '../rules/types.ts';
+import { makeLookup } from '../rules/lookup.ts';
+import type { Entry } from '../rules/types.ts';
 
 export const CAMPAIGN_ID = 'main'; // one campaign for now; every table already carries campaign_id
 
@@ -16,9 +17,6 @@ export function loadContent(campaignId = CAMPAIGN_ID) {
 		.where(and(eq(schema.entries.campaignId, campaignId), eq(schema.entries.status, 'approved')))
 		.all();
 	const byId = new Map(rows.map((r) => [r.id, r]));
-	const lookup: Lookup = (id) => {
-		const r = byId.get(id);
-		return r ? toEntry(r) : undefined;
-	};
-	return { lookup, row: (id: string) => byId.get(id), catalog: () => rows.map(toEntry) };
+	const entries = rows.map(toEntry);
+	return { lookup: makeLookup(entries), row: (id: string) => byId.get(id), catalog: () => entries };
 }

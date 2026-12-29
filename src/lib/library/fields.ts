@@ -14,7 +14,8 @@ export const TYPE_LABELS: Record<EntryType, string> = {
 	feat: 'Feat',
 	spell: 'Spell',
 	equipment: 'Equipment',
-	'magic-item': 'Magic item'
+	'magic-item': 'Magic item',
+	'class-option': 'Class option'
 };
 export const TYPES = Object.keys(TYPE_LABELS) as EntryType[];
 export const isType = (t: unknown): t is EntryType => typeof t === 'string' && Object.hasOwn(TYPE_LABELS, t);

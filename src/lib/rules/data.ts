@@ -1,6 +1,6 @@
 // 2024 5e class mechanics from the SRD 5.2.1 (game mechanics only, no descriptive text). Taken from the published
 // text: the open JSON the seed uses has errors in the druid, wizard and rogue tables.
-import type { Ability, CasterKind, GrantedSpell, Scores } from './types.ts';
+import type { Ability, CasterKind, GrantedSpell, Scores, Weapon } from './types.ts';
 
 export const ABILITIES: Ability[] = ['str', 'dex', 'con', 'int', 'wis', 'cha'];
 
@@ -75,6 +75,16 @@ export const PICK_GROUPS: Record<string, [string, string]> = {
 	'primal-order': ['Primal Order', 'Primal Orders'],
 	'divine-order': ['Divine Order', 'Divine Orders']
 };
+
+/** Groups with the same few choices for everyone, so they aren't library entries. */
+export const FIXED_OPTIONS: Record<string, string[]> = { 'primal-order': ['Magician', 'Warden'], 'divine-order': ['Protector', 'Thaumaturge'] };
+
+/** Whether a class with weapon masteries can pick this weapon: the ones it is proficient with, and only melee for a barbarian. */
+export function canMaster(classId: string, weapon: Weapon): boolean {
+	if (classId === 'barbarian') return !weapon.ranged;
+	if (classId === 'rogue') return weapon.kind === 'simple' || weapon.properties.some((p) => p === 'finesse' || p === 'light');
+	return true;
+}
 
 /** Options that give one more cantrip, and add Wisdom (at least 1) to two skills. */
 export const ORDER_SKILLS: Record<string, string[]> = { Magician: ['arcana', 'nature'], Thaumaturge: ['arcana', 'religion'] };
