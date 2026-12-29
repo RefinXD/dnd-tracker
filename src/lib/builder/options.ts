@@ -1,7 +1,7 @@
 // What a player can pick, and the names it goes by. Kept free of the server and the database, so a page can use it too.
 // Tested in ./options.test.ts.
 import { ABILITIES, ABILITY_NAMES, CLASSES, FIXED_OPTIONS, MAGIC_INITIATE, MAGIC_INITIATE_LISTS, PICK_GROUPS, bonusSplits, makeLookup, methodProblems } from '../rules/index.ts';
-import type { Armor, Build, Entry, FeatPick, Lookup, Scores, SpellPick } from '../rules/types.ts';
+import type { Build, Entry, FeatPick, Lookup, Scores, SpellPick } from '../rules/types.ts';
 import { signed } from '../library/fields.ts';
 import type { SpellTags } from '../library/spells.ts';
 
@@ -70,24 +70,3 @@ export const subclassOptions = ({ catalog }: Content, classId: string): Option[]
 
 /** Marks what the character already has from somewhere else, so nobody pays for it twice. */
 export const markOwned = (options: Option[], owned: Set<string>): Option[] => options.map((o) => (owned.has(o.id) ? { ...o, name: `${o.name} (you already have it)` } : o));
-
-// ---- Armor, written as its value: '14:2', or '11:any' when all of Dexterity counts
-
-export const armorId = (a?: Armor) => (a ? `${a.base}:${a.dexCap ?? 'any'}` : '');
-export const readArmor = (id: string): Armor | undefined => {
-	const [base, cap] = id.split(':');
-	return id ? { base: Number(base), dexCap: cap === 'any' ? null : Number(cap) } : undefined;
-};
-export const armorValue = ({ base, dexCap }: Armor) => (dexCap === 0 ? `${base}` : `${base} + Dexterity${dexCap === null ? '' : ` (at most ${dexCap})`}`);
-export function armorOptions({ catalog }: Content): Option[] {
-	const found = new Map<string, { armor: Armor; names: string[] }>();
-	for (const { armor, name } of catalog) {
-		if (!armor) continue;
-		const same = found.get(armorId(armor));
-		if (same) same.names.push(name);
-		else found.set(armorId(armor), { armor, names: [name] });
-	}
-	return [...found]
-		.sort(([, x], [, y]) => x.armor.base - y.armor.base)
-		.map(([id, { armor, names }]) => ({ id, name: `${names.sort((x, y) => x.localeCompare(y)).join(', ')}: ${armorValue(armor)}` }));
-}
