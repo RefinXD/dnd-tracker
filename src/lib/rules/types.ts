@@ -63,7 +63,7 @@ export interface Item {
 	entryId?: string; // its library entry; without one it's only a name
 	name: string;
 	count: number;
-	inUse?: boolean; // armor and shields: worn; weapons: listed under the actions
+	inUse?: boolean; // armor and shields: worn; weapons: in use
 	bonus?: 1 | 2 | 3; // weapons, armor and shields
 	actsAs?: string; // the weapon, armor or shield a magic item is, by entry id
 }

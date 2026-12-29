@@ -173,7 +173,7 @@ export function acParts(b: Worn, mods: Scores, lookup: Lookup): AcPart[] {
 		parts.push({ what: 'no armor', n: 10 }, { what: ABILITY_NAMES.dex, n: mods.dex });
 		if (best) parts.push({ what: ABILITY_NAMES[best], n: Math.max(0, mods[best]) });
 	}
-	if (b.shield && trainedArmor(b, lookup).has('shield')) parts.push({ what: 'shield', n: 2, plus: b.shieldBonus }); // no training, no bonus
+	if (b.shield && trainedArmor(b, lookup).has('shield')) parts.push({ what: 'shield', n: 2, plus: b.shieldBonus });
 	for (const { name, effects } of entries) parts.push({ what: name, n: (effects?.ac ?? 0) + (b.armor ? (effects?.acInArmor ?? 0) : 0) });
 	parts.push({ what: 'other bonus', n: b.bonuses?.ac ?? 0 });
 	return parts.filter((p) => p.n || p.plus);

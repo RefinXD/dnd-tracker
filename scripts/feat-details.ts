@@ -74,7 +74,7 @@ export function fillFeats(feats: Feat[], input: unknown): Filled {
 		if (fresh.includes('effects.abilities') && feat.data.raises) throw stop(`${feat.name}: it has scores to choose from in the library, so it can't have a fixed increase too.`);
 		if (kept.length) out.kept.push(`${feat.name}: ${kept.join(', ')}`);
 		const own = Object.fromEntries(fresh.filter((k) => !k.startsWith('effects.')).map((k) => [k, given[k]]));
-		const effects: Effects = { ...d.data.effects, ...feat.data.effects }; // what the feat has goes over what the file says
+		const effects: Effects = { ...d.data.effects, ...feat.data.effects };
 		if (fresh.length) out.changes.push({ id: feat.id, data: { ...feat.data, ...own, ...(d.data.effects ? { effects } : {}) } });
 		else out.leftAlone++;
 	}

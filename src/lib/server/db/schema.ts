@@ -11,7 +11,7 @@ export interface CampaignOptions {
 	multiclassing: boolean;
 }
 
-/** A change of armor class that came from the equipment list, to show on the sheet. */
+/** The last change of armor class from the equipment list or the DM's other bonus, to show on the sheet. */
 export interface AcChange {
 	at: number; // milliseconds, as in Date.now()
 	text: string;
