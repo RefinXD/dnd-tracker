@@ -102,7 +102,7 @@ Only people the DM has invited can create an account, and every page needs sign-
 | DM (admin) | Everything: invite and remove players, manage the content library, approve or return requests and entries, edit any character, review imported drafts, tick checklists |
 | Player | Create characters (as a level 1 request), fill in and send their own imported drafts, draft and submit changes to own characters, edit own notes and equipment, suggest entries, view the party's approved sheets |
 
-- **Invites:** the DM creates a one-time invite link from the admin page. The player opens it, picks a username and password, and the link stops working. Unused links expire after 7 days and can be revoked.
+- **Invites:** the DM creates a one-time invite link from the admin page. It can be for a character nobody plays, which the player then gets. The player opens it, picks a username and password, and the link stops working. A checklist on their home page leads them to an accepted character. Unused links expire after 7 days and can be revoked.
 - **Login:** username and password, hashed with scrypt. No email address is asked for or kept. Repeated wrong passwords pause sign-in for 15 minutes.
 - **Forgotten passwords:** the DM creates a one-time reset link that lasts 24 hours. No email service is needed.
 - **Sessions:** HTTP-only, Secure, SameSite=Lax cookie; server-side session table; 30-day expiry.
@@ -118,8 +118,8 @@ One SvelteKit app over one SQLite file, packaged with Docker Compose so it moves
 | Table | Holds |
 | --- | --- |
 | campaigns | Name, ruleset (2024), house-rule switch (multiclassing) |
-| users | Username, password hash, role |
-| invites | Token, created by, used by, expiry |
+| users | Username, password hash, role, help they have hidden |
+| invites | Token, created by, used by, the character it's for, expiry |
 | password_resets | Token, user, expiry |
 | sessions | Session ID, user, expiry |
 | entries | Content library: type, name, source, structured fields as JSON, summary, wikidot URL, SRD flag, homebrew-in-D&D-Beyond flag, status (approved, suggested or declined), DM note |

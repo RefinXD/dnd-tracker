@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { integer, sqliteTable, text, uniqueIndex, index } from 'drizzle-orm/sqlite-core';
+import type { Hideable } from '../../onboarding.ts';
 import type { Build, Entry, Scores } from '../../rules/types.ts';
 
 const now = sql`(unixepoch())`;
@@ -54,6 +55,7 @@ export const users = sqliteTable(
 		passwordHash: text('password_hash').notNull(), // scrypt, see src/lib/server/auth/core.ts
 		name: text('name').notNull(), // the username as they typed it
 		role: text('role', { enum: ['dm', 'player'] }).notNull().default('player'),
+		hidden: text('hidden', { mode: 'json' }).$type<Hideable[]>(), // help they have hidden
 		createdAt: created()
 	},
 	(t) => [uniqueIndex('users_username').on(t.username)]
@@ -64,6 +66,7 @@ export const invites = sqliteTable('invites', {
 	campaignId: text('campaign_id').notNull().references(() => campaigns.id),
 	createdBy: text('created_by').notNull().references(() => users.id),
 	usedBy: text('used_by').references(() => users.id),
+	characterId: text('character_id').references(() => characters.id, { onDelete: 'set null' }), // given to whoever joins with it
 	expiresAt: integer('expires_at', { mode: 'timestamp' }).notNull(),
 	createdAt: created()
 });

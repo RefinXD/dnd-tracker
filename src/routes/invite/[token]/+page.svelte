@@ -8,6 +8,7 @@
 	{#if data.state === 'ok'}
 		<h1>You're invited</h1>
 		<p>The DM has invited you to the party ledger. Choose how you'll sign in; this link then stops working.</p>
+		{#if data.character}<p><strong>{data.character}</strong> is ready for you. Next, you check the character and fill in what's open.</p>{/if}
 		<form method="POST">
 			<label>Username <input name="name" autocomplete="username" autocapitalize="none" required maxlength="64" value={form?.name ?? ''} /></label>
 			<p class="mut small">The name you sign in with. The rest of the party sees it too.</p>
