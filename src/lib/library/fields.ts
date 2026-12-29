@@ -44,7 +44,7 @@ export type FieldGroup =
 /** Types that can be added in the app. Classes come only from the seed: their mechanics are code (CLASSES). */
 export const FIELDS: Partial<Record<EntryType, FieldGroup[]>> = {
 	spell: ['spell'],
-	feat: ['featKind', 'prereq', 'abilities', 'feat-choices', 'skillChoice', 'effects'],
+	feat: ['featKind', 'prereq', 'abilities', 'feat-choices', 'spells', 'skillChoice', 'effects'],
 	subclass: ['class', 'caster', 'spells', 'skillChoice', 'effects'],
 	'subclass-feature': ['parentSubclass', 'featureLevel'],
 	'class-feature': ['class', 'featureLevel'],

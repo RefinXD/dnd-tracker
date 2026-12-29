@@ -134,6 +134,12 @@ test('a feat keeps what it asks the player to choose', () => {
 	assert.deepEqual(good('feat', { expertisePicks: '0', spellPicks: '', asks: '' }).data, {});
 });
 
+test('saving a feat keeps the spells it always gives', () => {
+	const feat = { ...basics, wikidotUrl: null, data: { raises: ['int' as const], spells: [{ level: 1, spellId: 'guidance' }] } };
+	const again = parseEntry('feat', toValues(feat, nameOf), find, findSpell);
+	assert.deepEqual(again.ok && again.value.data, feat.data);
+});
+
 test("a feat's choices that make no sense are refused", () => {
 	bad('feat', { raises: 'dex', 'ability.dex': '1' }, /Pick either a fixed increase or the scores to choose from\./);
 	bad('feat', { raises: 'luck' }, /pick from the list/);
