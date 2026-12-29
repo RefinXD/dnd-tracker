@@ -15,6 +15,7 @@
 		"preview": "vite preview",
 		"start": "node build",
 		"start:funnel": "node --env-file=.env --env-file=.env.funnel build",
+		"share": "node --env-file=.env --env-file=.env.funnel --import tsx scripts/share.ts",
 		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
 		"test": "node --test --experimental-strip-types --no-warnings src/lib/rules/*.test.ts src/lib/server/auth/*.test.ts src/lib/server/library/*.test.ts src/lib/server/party/*.test.ts",
 		"test:rules": "node --test --experimental-strip-types --no-warnings src/lib/rules/*.test.ts",

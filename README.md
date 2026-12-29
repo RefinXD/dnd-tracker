@@ -164,9 +164,12 @@ the app is running. Don't share `npm run dev` this way: it's for development onl
    XFF_DEPTH=1
    ```
 
-2. `npm run build`, then `npm run start:funnel`.
-3. `tailscale funnel --bg 3000`. The first time, it links to a page where you allow Funnel. Turn it off with
-   `tailscale funnel reset`.
+2. `npm run build`, once and after each update.
+3. `npm run share` starts the app and the funnel together. The first time, Tailscale links to a page where you allow
+   Funnel. Ctrl+C stops both.
+
+To run them separately, use `npm run start:funnel` for the app and `tailscale funnel --bg 3000` for the funnel. That
+funnel stays on until you run `tailscale funnel reset`, which you also need to do before `npm run share` can open its own.
 
 Make invite links on the public address: links use the address you're on. The nightly backups in Docker don't cover this,
 so set up your own:
