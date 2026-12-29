@@ -10,7 +10,7 @@
 {#if data.type}
 	<h1>{verb}: {data.label}</h1>
 	{#if !data.dm}<p class="mut">The DM checks it before anyone else sees it.</p>{/if}
-	<EntryForm type={data.type} values={form?.values ?? {}} problems={form?.problems} species={data.species} originFeats={data.originFeats} subclasses={data.subclasses} sources={data.sources} dm={data.dm} submit={data.dm ? 'Add to the library' : 'Send to the DM'} cancel="/library/new" />
+	<EntryForm type={data.type} values={form?.values ?? {}} problems={form?.problems} species={data.species} originFeats={data.originFeats} subclasses={data.subclasses} classOptions={data.classOptions} sources={data.sources} dm={data.dm} submit={data.dm ? 'Add to the library' : 'Send to the DM'} cancel="/library/new" />
 {:else}
 	<h1>{verb} an entry</h1>
 	<p>What is it?</p>

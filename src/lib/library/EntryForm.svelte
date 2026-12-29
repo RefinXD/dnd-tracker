@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
-	import { ABILITIES, ABILITY_NAMES, CLASSES, MAGIC_INITIATE, MAGIC_INITIATE_LISTS, SKILLS } from '#lib/rules/data.ts';
-	import { FEAT_KINDS, FIELDS, RARITIES, SCHOOLS, skillName, spellLevel, type EntryType, type FormValues } from './fields.ts';
+	import { ABILITIES, ABILITY_NAMES, CLASSES, MAGIC_INITIATE, MAGIC_INITIATE_LISTS, PICK_GROUPS, SKILLS } from '#lib/rules/data.ts';
+	import { FEAT_KINDS, FIELDS, OPTION_CLASS, RARITIES, SCHOOLS, SPELL_PICKS, skillName, spellLevel, type EntryType, type FormValues } from './fields.ts';
 
 	import { DAMAGE_TYPES, TRAITS } from './spells.ts';
 
@@ -9,6 +9,7 @@
 		id: string;
 		name: string;
 		classes: string[];
+		group?: keyof typeof OPTION_CLASS;
 	}
 	interface Props {
 		type: EntryType;
@@ -17,6 +18,7 @@
 		species: Pick[];
 		originFeats: Pick[];
 		subclasses: Pick[];
+		classOptions: Pick[];
 		sources: string[];
 		dm: boolean;
 		/** SRD entry: only the summary, link and homebrew tick can change. */
@@ -24,7 +26,7 @@
 		submit: string;
 		cancel: string;
 	}
-	let { type, values, problems = [], species, originFeats, subclasses, sources, dm, locked = false, submit, cancel }: Props = $props();
+	let { type, values, problems = [], species, originFeats, subclasses, classOptions, sources, dm, locked = false, submit, cancel }: Props = $props();
 
 	const groups = $derived(locked ? [] : (FIELDS[type] ?? []));
 	const v = (name: string) => values[name]?.[0] ?? '';
@@ -142,6 +144,40 @@
 		{:else if g === 'abilities'}
 			{@render scores('ability', 'Fixed ability score increases', 0, 4)}
 			<p class="mut small">Leave these blank if the player picks which score goes up.</p>
+		{:else if g === 'feat-choices'}
+			<fieldset>
+				<legend>Scores the player can raise by 1</legend>
+				<div class="ticks">{#each ABILITIES as a}{@render tick('raises', ABILITY_NAMES[a], a)}{/each}</div>
+				<p class="mut small">Tick every score they can choose from. Tick none if it raises no score, or if it's an epic boon that can raise any.</p>
+				{@render tick('saveFromRaise', 'Also gives proficiency in saving throws with that score, like Resilient')}
+			</fieldset>
+			<details open={['expertisePicks', 'skillOrExpertise', 'spellPicks', 'spellPickLevel', 'spellPickSchools', 'spellPickRitual', 'weaponMastery', 'asks'].some(v)}>
+				<summary>Other choices the player makes</summary>
+				{@render number('expertisePicks', 'Skills to get expertise in', 0, 6)}
+				<fieldset>
+					<legend>Proficiency in one of these skills, or expertise if they already have it</legend>
+					<div class="ticks">{#each Object.keys(SKILLS) as s}{@render tick('skillOrExpertise', skillName(s), s)}{/each}</div>
+				</fieldset>
+				<fieldset>
+					<legend>Spells the player picks, always prepared</legend>
+					<div class="row">
+						{@render select('spellPicks', 'How many', SPELL_PICKS.map((n) => ({ id: n, name: n === 'proficiency' ? 'As many as the proficiency bonus' : n })), 'None')}
+						{@render select('spellPickLevel', 'Level', Array.from({ length: 9 }, (_, i) => ({ id: String(i + 1), name: spellLevel(i + 1) })))}
+					</div>
+					<div class="ticks">{#each SCHOOLS as s}{@render tick('spellPickSchools', s, s)}{/each}</div>
+					<p class="mut small">Tick no school if any will do.</p>
+					{@render tick('spellPickRitual', 'Rituals only')}
+				</fieldset>
+				{@render tick('weaponMastery', 'One more weapon mastery, like Weapon Master')}
+				{@render text('asks', 'Something else the player fills in', 'Damage type', 60)}
+			</details>
+		{:else if g === 'option'}
+			{@render select('group', 'Kind of option', Object.entries(OPTION_CLASS).map(([id, cls]) => ({ id, name: `${PICK_GROUPS[id][0]} (${CLASSES[cls].name})` })))}
+			{@render number('level', 'Class level needed, if any', 1, 20)}
+			{@render select('needs', 'Another option needed', classOptions.map((o) => ({ id: o.id, name: o.group ? `${o.name} (${PICK_GROUPS[o.group][0]})` : o.name })), 'None')}
+			{@render text('reminder', 'Something the DM checks', 'needs a warlock cantrip that deals damage')}
+			<p class="mut small">The DM sees this after the option's name, on every character that has it.</p>
+			{@render tick('repeatable', 'Can be taken more than once')}
 		{:else if g === 'prereq'}
 			<details open={!!(v('minLevel') || v('proficiency') || v('spellcasting') || ABILITIES.some((a) => v(`prereq.${a}`)))}>
 				<summary>Prerequisites</summary>
@@ -216,6 +252,8 @@
 
 <style>
 	form, details[open] { display: grid; gap: 16px; }
+	/* Current browsers put a fold-out's contents in a box of their own. A separate rule, since older ones would drop a shared one. */
+	details[open]::details-content { display: grid; gap: 16px; }
 	.row { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); }
 	.nums { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
 	.nums .num { font-size: var(--small); font-weight: 400; align-content: end; }

@@ -4,6 +4,9 @@ import type { Entry, Lookup } from './types.ts';
 /** The key an option is found under. Weapons are in the group 'weapon-mastery'. */
 export const optionKey = (group: string, name: string) => `option:${group}:${name.toLowerCase()}`;
 
+/** Without the detail a stored name can end with: 'Agonizing Blast (Eldritch Blast)' -> 'Agonizing Blast'. */
+const withoutDetail = (key: string) => key.replace(/ \([^()]*\)$/, '');
+
 /** Finds entries by id, and class options and weapons by `optionKey`. */
 export function makeLookup(entries: Entry[]): Lookup {
 	const found = new Map<string, Entry>();
@@ -12,5 +15,5 @@ export function makeLookup(entries: Entry[]): Lookup {
 		if (e.type === 'class-option' && e.group) found.set(optionKey(e.group, e.name), e);
 		if (e.weapon) found.set(optionKey('weapon-mastery', e.name), e);
 	}
-	return (id) => found.get(id);
+	return (id) => found.get(id) ?? (id.startsWith('option:') ? found.get(withoutDetail(id)) : undefined);
 }

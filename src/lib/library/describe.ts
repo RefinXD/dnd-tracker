@@ -1,5 +1,5 @@
 // An entry's structured fields as short label/value lines, for lists and the entry page.
-import { ABILITIES, ABILITY_NAMES, CLASSES } from '../rules/data.ts';
+import { ABILITIES, ABILITY_NAMES, CLASSES, PICK_GROUPS } from '../rules/data.ts';
 import type { Entry, Scores } from '../rules/types.ts';
 import { traitLine } from './spells.ts';
 import { FEAT_KINDS, TYPE_LABELS, ordinal, signed, skillName, spellLevel, type EntryType } from './fields.ts';
@@ -13,6 +13,8 @@ type NameOf = (id: string) => string;
 const abilityList = (s: Partial<Scores> | undefined, show: (n: number) => string, join = ', ') =>
 	ABILITIES.filter((a) => s?.[a]).map((a) => `${ABILITY_NAMES[a]} ${show(s![a]!)}`).join(join);
 
+const orList = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} or ${names.at(-1)}` : names.join(''));
+
 function classList(classes: string[] | undefined, nameOf: NameOf): string {
 	return (classes ?? [])
 		.map((c) => {
@@ -25,9 +27,9 @@ function classList(classes: string[] | undefined, nameOf: NameOf): string {
 
 /** One line under the name in a list: "Spell · 3rd level · Sorcerer, Wizard". */
 export function shortLine({ type, data: d }: Shown): string {
-	const parts: (string | undefined)[] = [d.featKind ? FEAT_KINDS[d.featKind] : TYPE_LABELS[type]];
+	const parts: (string | undefined)[] = [d.featKind ? FEAT_KINDS[d.featKind] : d.group ? PICK_GROUPS[d.group][0] : TYPE_LABELS[type]];
 	if (type === 'spell' && d.level !== undefined) parts.push(spellLevel(d.level));
-	if (type.endsWith('feature') && d.level) parts.push(`level ${d.level}`);
+	if ((type.endsWith('feature') || type === 'class-option') && d.level) parts.push(`level ${d.level}`);
 	// Classes with the spell on their own list; ones that only get it through a subclass are on the entry page.
 	const all = d.classes ?? [];
 	const own = all.filter((c) => !c.includes(':'));
@@ -46,7 +48,7 @@ export function facts({ type, data: d }: Shown, nameOf: NameOf): [string, string
 		out.push(['Level', d.level === undefined ? undefined : spellLevel(d.level)], ['School', d.school as string], ['Casting time', d.castingTime as string]);
 		out.push(['Range', d.range as string], ['Components', d.components as string], ['Duration', d.duration as string]);
 		out.push(['Concentration', !!d.concentration && 'Yes'], ['Ritual', !!d.ritual && 'Yes']);
-	} else if (d.level) out.push(['Gained at', `${ordinal(d.level)} level`]);
+	} else if (d.level && type !== 'class-option') out.push(['Gained at', `${ordinal(d.level)} level`]);
 	if (d.parent) out.push([type === 'lineage' ? 'Species' : 'Subclass', nameOf(d.parent)]);
 	out.push([type === 'spell' ? 'Who can take it' : 'Class', classList(d.classes, nameOf)]);
 	out.push(['Category', d.category as string], ['Rarity', d.rarity as string], ['Attunement', !!d.attunement && 'Required']);
@@ -57,9 +59,11 @@ export function facts({ type, data: d }: Shown, nameOf: NameOf): [string, string
 		abilityList(p.anyAbility, String, ' or '),
 		p.minLevel && `character level ${p.minLevel}`,
 		p.spellcasting && 'the ability to cast a spell',
-		p.proficiency && `${p.proficiency} proficiency`
+		p.proficiency && `${p.proficiency} proficiency`,
+		type === 'class-option' && d.level && `${classList(d.classes, nameOf)} level ${d.level}`,
+		d.needs && nameOf(d.needs)
 	];
-	out.push(['Needs', needs.filter(Boolean).join('; ')]);
+	out.push(['Needs', needs.filter(Boolean).join('; ')], ['The DM checks', d.reminder]);
 
 	const each = (m: Record<string, number | undefined> | undefined, label: (k: string) => string) =>
 		Object.entries(m ?? {}).filter(([, n]) => n).map(([k, n]) => `${label(k)} ${signed(n!)}`);
@@ -82,6 +86,17 @@ export function facts({ type, data: d }: Shown, nameOf: NameOf): [string, string
 		out.push(['Origin feat', f ? `${nameOf(f.id)}${f.spellList ? ` (${CLASSES[f.spellList]?.name ?? f.spellList})` : ''}` : "The player's choice"]);
 	}
 	if (d.originFeats) out.push(['Origin feats', `${d.originFeats}, the player's choice`]);
+	if (d.raises) out.push(['Raises', `${orList(d.raises.map((a) => ABILITY_NAMES[a]))} by 1`]);
+	if (d.saveFromRaise) out.push(['Saving throws', 'Proficiency with the raised score']);
+	if (d.expertiseChoice) out.push(['Expertise', `${d.expertiseChoice.count} skill${d.expertiseChoice.count === 1 ? '' : 's'} they are proficient in`]);
+	if (d.skillOrExpertise) out.push(['Skill', `${orList(d.skillOrExpertise.map(skillName))}, or expertise in it if already proficient`]);
+	if (d.spellChoice) {
+		const { count, level, schools, ritual } = d.spellChoice;
+		const what = [schools && orList(schools), ritual && 'ritual', count === 1 ? 'spell' : 'spells', `of ${spellLevel(level)}`].filter(Boolean).join(' ');
+		out.push(['Spell picks', count === 'proficiency' ? `As many ${what} as the proficiency bonus` : `${count} ${what}`]);
+	}
+	if (d.weaponMastery) out.push(['Weapon mastery', '1 more']);
+	if (d.asks) out.push(['The player also fills in', d.asks]);
 	if (d.skillChoice) out.push(['Skill picks', `${d.skillChoice.count} from ${d.skillChoice.from?.map(skillName).join(', ') ?? 'any skill'}${d.skillChoice.orTool ? ', or tools' : ''}`]);
 	const byLevel = new Map<number, string[]>();
 	for (const s of d.spells ?? []) byLevel.set(s.level, [...(byLevel.get(s.level) ?? []), nameOf(s.spellId)]);

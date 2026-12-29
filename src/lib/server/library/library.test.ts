@@ -6,7 +6,7 @@ import type { EntryType, FormValues } from '../../library/fields.ts';
 import type { Build } from '../../rules/types.ts';
 
 const find: FindEntry = (id) =>
-	({ dwarf: { type: 'species' as const }, tough: { type: 'feat' as const, featKind: 'origin' as const }, grappler: { type: 'feat' as const, featKind: 'general' as const }, 'magic-initiate': { type: 'feat' as const, featKind: 'origin' as const }, 'eldritch-knight': { type: 'subclass' as const, classes: ['fighter'] }, fireball: { type: 'spell' as const } })[id];
+	({ dwarf: { type: 'species' as const }, tough: { type: 'feat' as const, featKind: 'origin' as const }, grappler: { type: 'feat' as const, featKind: 'general' as const }, 'magic-initiate': { type: 'feat' as const, featKind: 'origin' as const }, 'eldritch-knight': { type: 'subclass' as const, classes: ['fighter'] }, fireball: { type: 'spell' as const }, 'option-pact-of-the-blade': { type: 'class-option' as const, classes: ['warlock'], group: 'invocation' as const } })[id];
 
 const spells: Record<string, string> = { guidance: 'Guidance', 'guiding-bolt': 'Guiding Bolt' };
 const findSpell = (name: string) => Object.keys(spells).find((id) => spells[id].toLowerCase() === name.toLowerCase());
@@ -112,13 +112,54 @@ test('editing without changes keeps an entry the same', () => {
 		['background', { originFeat: 'tough' }],
 		['subclass', { class: 'wizard', savant: 'on', unarmoredAbility: 'int', grantedSpells: '3: Guidance, Guiding Bolt\n5: guidance' }],
 		['subclass', { class: 'fighter', caster: 'on', castAbility: 'int' }],
-		['magic-item', { category: 'Ring', rarity: 'Rare', attunement: 'on', ac: '1' }]
+		['magic-item', { category: 'Ring', rarity: 'Rare', attunement: 'on', ac: '1' }],
+		['feat', { featKind: 'general', raises: ['int', 'wis'], saveFromRaise: 'on', expertisePicks: '1', skillOrExpertise: ['arcana', 'history'], spellPicks: '1', spellPickLevel: '1', spellPickSchools: ['Divination', 'Enchantment'], weaponMastery: 'on', asks: 'Damage type' }],
+		['feat', { spellPicks: 'proficiency', spellPickLevel: '1', spellPickRitual: 'on' }],
+		['class-option', { group: 'invocation', level: '5', needs: 'option-pact-of-the-blade', repeatable: 'on', reminder: 'needs a warlock cantrip' }],
+		['class-option', { group: 'metamagic' }]
 	];
 	for (const [type, o] of cases) {
 		const v = good(type, o);
 		const again = parseEntry(type, toValues(v, nameOf), find, findSpell);
 		assert.deepEqual(again, { ok: true, value: v });
 	}
+});
+
+test('a feat keeps what it asks the player to choose', () => {
+	assert.deepEqual(
+		good('feat', { raises: ['int', 'wis', 'cha'], saveFromRaise: 'on', expertisePicks: '1', skillOrExpertise: ['arcana', 'nature'], spellPicks: '2', spellPickLevel: '1', spellPickSchools: 'Illusion', weaponMastery: 'on', asks: ' Damage  type ' }).data,
+		{ raises: ['int', 'wis', 'cha'], saveFromRaise: true, expertiseChoice: { count: 1 }, skillOrExpertise: ['arcana', 'nature'], spellChoice: { count: 2, level: 1, schools: ['Illusion'] }, weaponMastery: true, asks: 'Damage type' }
+	);
+	assert.deepEqual(good('feat', { spellPicks: 'proficiency', spellPickLevel: '1', spellPickRitual: 'on' }).data, { spellChoice: { count: 'proficiency', level: 1, ritual: true } });
+	assert.deepEqual(good('feat', { expertisePicks: '0', spellPicks: '', asks: '' }).data, {});
+});
+
+test('saving a feat keeps the spells it always gives', () => {
+	const feat = { ...basics, wikidotUrl: null, data: { raises: ['int' as const], spells: [{ level: 1, spellId: 'guidance' }] } };
+	const again = parseEntry('feat', toValues(feat, nameOf), find, findSpell);
+	assert.deepEqual(again.ok && again.value.data, feat.data);
+});
+
+test("a feat's choices that make no sense are refused", () => {
+	bad('feat', { raises: 'dex', 'ability.dex': '1' }, /Pick either a fixed increase or the scores to choose from\./);
+	bad('feat', { raises: 'luck' }, /pick from the list/);
+	bad('feat', { skillOrExpertise: 'cooking' }, /pick from the list/);
+	bad('feat', { spellPicks: '7', spellPickLevel: '1' }, /pick one from the list/);
+	bad('feat', { spellPicks: '1' }, /pick their level/);
+	bad('feat', { spellPicks: '1', spellPickLevel: '1', spellPickSchools: 'Alchemy' }, /pick from the list/);
+	bad('feat', { spellPickSchools: 'Illusion' }, /say how many/);
+	bad('feat', { asks: 'x'.repeat(61) }, /at most 60/);
+});
+
+test('a class option takes its class from its kind, and can only need an option of that kind', () => {
+	assert.deepEqual(good('class-option', { group: 'invocation', level: '5', needs: 'option-pact-of-the-blade' }).data, { group: 'invocation', classes: ['warlock'], level: 5, needs: 'option-pact-of-the-blade' });
+	assert.deepEqual(good('class-option', { group: 'metamagic', repeatable: 'on', reminder: 'needs a spell' }).data, { group: 'metamagic', classes: ['sorcerer'], repeatable: true, reminder: 'needs a spell' });
+	bad('class-option', {}, /Pick the kind of option/);
+	bad('class-option', { group: 'weapon-mastery' }, /pick one from the list/);
+	bad('class-option', { group: 'metamagic', needs: 'option-pact-of-the-blade' }, /same kind/);
+	for (const needs of ['fireball', 'nope']) bad('class-option', { group: 'invocation', needs }, /same kind/);
+	bad('class-option', { group: 'invocation', level: '21' }, /whole number from 1 to 20/);
+	bad('class-option', { group: 'invocation', reminder: 'x'.repeat(201) }, /at most 200/);
 });
 
 test('a background: three ability scores or none, and an origin feat or the player picks', () => {

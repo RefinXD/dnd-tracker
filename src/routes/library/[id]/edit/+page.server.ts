@@ -28,6 +28,7 @@ export const load = (({ locals, params }) => {
 		species: entry.type === 'lineage' ? choices(me.campaignId, 'species') : [],
 		originFeats: entry.type === 'background' ? choices(me.campaignId, 'feat').filter((f) => f.featKind === 'origin') : [],
 		subclasses: entry.type === 'spell' || entry.type === 'subclass-feature' ? choices(me.campaignId, 'subclass') : [],
+		classOptions: entry.type === 'class-option' ? choices(me.campaignId, 'class-option').filter((o) => o.id !== entry.id) : [],
 		sources: sources(me.campaignId).filter((s) => s !== SRD_SOURCE),
 		dm: me.role === 'dm'
 	};
