@@ -2,23 +2,22 @@
 // What is legal comes from the rules checker. Kept free of the server and the database. Tested in ./builder.test.ts.
 import {
 	ABILITIES, ABILITY_NAMES, ASI_FEAT, CLASSES, FIXED_OPTIONS, MAGIC_INITIATE, MAGIC_INITIATE_LISTS, SKILLS, SUBCLASS_LEVEL,
-	canMaster, casterOf, checkBuild, expertSkills, expertisePicks, featPrereqProblems, featSpells, finalScores, grantedSpells, maxSpellLevel, onSpellList, optionKey, optionNeeds, problems,
+	canMaster, casterOf, checkBuild, expertSkills, expertisePicks, featPrereqProblems, featSpells, finalScores, grantedSpells, maxSpellLevel, onSpellList, optionCount, optionKey, optionNeeds, problems,
 	raisesOf, scoresOverCap, skillPicks, skillProficiencies, skillsExceptFeatSkill, spellCounts, toSettle, totalLevel
 } from '../rules/index.ts';
 import type { Build, ClassLevel, Entry, FeatPick, Issue, Scores, SpellPick } from '../rules/types.ts';
 import { skillName } from '../library/fields.ts';
 import {
-	METHODS, armorId, armorOptions, armorValue, byName, classSpells, featId, featName, groupName, initiate, markOwned, option, originFeatOptions, splitId, splitName, splitOptions, subclassOptions,
+	METHODS, byName, classSpells, featId, featName, groupName, initiate, markOwned, option, originFeatOptions, splitId, splitName, splitOptions, subclassOptions,
 	type Content, type Option
 } from './options.ts';
 
-export type SectionId = 'classes' | 'feats' | 'spells' | 'skills' | 'options' | 'origin' | 'scores' | 'armor'; // in this order
+export type SectionId = 'classes' | 'feats' | 'spells' | 'skills' | 'options' | 'origin' | 'scores'; // in this order
 
 export type Field = { name: string; label: string; help?: string; issues: Issue[]; fresh: boolean } & (
 	| { kind: 'select'; value: string; options: Option[]; none?: string } // none: the words for no choice; without it there has to be one
 	| { kind: 'checks'; picked: string[]; options: Option[]; count: number; atLeast?: boolean } // atLeast: the spellbook
 	| { kind: 'number'; value: number | null; min: number; max: number }
-	| { kind: 'tick'; value: boolean }
 	| { kind: 'text'; value: string; max: number }
 );
 
@@ -45,8 +44,7 @@ const TITLES: Record<SectionId, string> = {
 	skills: 'Skills and expertise',
 	options: 'Class options',
 	origin: 'Species and background',
-	scores: 'Ability scores',
-	armor: 'Armor and shield'
+	scores: 'Ability scores'
 };
 const SUGGEST: SectionId[] = ['classes', 'feats', 'spells', 'options', 'origin'];
 const UNDECIDED = 'Not decided yet';
@@ -109,7 +107,7 @@ function block(options: Option[], id: string, message: string, { lookup }: Conte
 }
 
 /** The sections without their issues, and for each part of the build that an issue can be about, the field it's in. */
-function describe(b: Build, content: Content): { sections: Section[]; places: Map<string, Place> } {
+export function describe(b: Build, content: Content): { sections: Section[]; places: Map<string, Place> } {
 	const { lookup, catalog } = content;
 	const sections: Section[] = [];
 	const places = new Map<string, Place>();
@@ -155,9 +153,6 @@ function describe(b: Build, content: Content): { sections: Section[]; places: Ma
 	section('origin');
 	scoreFields();
 	section('scores', b.bonusesIncluded ? `The scores already include the bonuses from ${lookup(b.backgroundId)?.name ?? 'the background'}. Say where they went, and the starting scores can be changed.` : undefined);
-	select('armor', 'Armor', armorId(b.armor), armorOptions(content), 'No armor', { called: b.armor && `Something else: ${armorValue(b.armor)}` });
-	add('tick', 'shield', 'Shield', { value: !!b.shield });
-	section('armor');
 	return { sections, places };
 
 	function classFields() {
@@ -347,7 +342,7 @@ function describe(b: Build, content: Content): { sections: Section[]; places: Ma
 	}
 
 	function weapons(fits: (w: NonNullable<Entry['weapon']>) => boolean): Entry[] {
-		return catalog.filter((e) => e.weapon && fits(e.weapon));
+		return catalog.filter((e) => e.type === 'equipment' && e.weapon && fits(e.weapon));
 	}
 	/** The weapon masteries the character has apart from the ones a field is about. */
 	function masteries(others: (x: FeatPick | Build['options'][number]) => boolean): string[] {
@@ -379,7 +374,7 @@ function describe(b: Build, content: Content): { sections: Section[]; places: Ma
 			const level = classes.find((c) => c.classId === classId)?.level ?? 0;
 			const table = CLASSES[classId]?.picks ?? {};
 			for (const group of new Set([...Object.keys(table), ...b.options.filter((o) => o.classId === classId).map((o) => o.group)])) {
-				const count = table[group]?.[level - 1] ?? 0;
+				const count = optionCount(b, classId, group);
 				const own = all.filter(({ o }) => o.classId === classId && o.group === group);
 				if (!count && !own.length) continue;
 				const name = `options.${classId}.${group}`;

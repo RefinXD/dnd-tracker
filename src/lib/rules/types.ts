@@ -11,7 +11,7 @@ export interface ClassLevel {
 	classId: string; // e.g. 'wizard'
 	level: number; // levels taken in this class
 	subclassId?: string; // entry id of the subclass
-	hpRolls?: number[]; // hpRolls[i] = hit die roll for level i+1 in this class (ignored for character level 1)
+	hpRolls?: (number | null)[]; // hpRolls[i] = hit die roll for level i+1 in this class (ignored for character level 1); null: not entered, counts as the average
 }
 
 export interface FeatPick {

@@ -39,7 +39,9 @@ async function main() {
 	const { openPoints } = await import('../src/lib/server/party/settle.ts');
 	const { buildChanges } = await import('../src/lib/builder/changes.ts');
 	const { choicesFor } = await import('../src/lib/builder/choices.ts');
+	const { setField } = await import('../src/lib/builder/edits.ts');
 	const { makeContent } = await import('../src/lib/builder/options.ts');
+	const { readBuild } = await import('../src/lib/builder/read.ts');
 	const { checkBuild, computeSheet } = await import('../src/lib/rules/index.ts');
 
 	const content = loadContent();
@@ -64,6 +66,24 @@ async function main() {
 	time('choicesFor, sheet and buildChanges, one character', () => {
 		const { now, next } = levelled[turn++ % levelled.length];
 		return [choicesFor(now, next, page), computeSheet(next, page.lookup), buildChanges(now, next, page.lookup)];
+	});
+	// Changes to every field of every character, taken in turn: the last option, or 9 where there are none. Some take more out than others.
+	const changes = levelled.flatMap(({ now, next }) =>
+		choicesFor(next, next, page).sections.flatMap((s) => s.fields.map((f) => ({ now, next, name: f.name, values: 'options' in f ? f.options.slice(-1).map((o) => o.id) : ['9'] })))
+	);
+	time(`setField and all of the above, ${changes.length} different changes`, () => {
+		const { now, next, name, values } = changes[turn++ % changes.length];
+		const { build } = setField(next, name, values, page, now);
+		return [choicesFor(now, build, page), computeSheet(build, page.lookup), buildChanges(now, build, page.lookup)];
+	});
+	time('setField alone', () => {
+		const { now, next, name, values } = changes[turn++ % changes.length];
+		return setField(next, name, values, page, now);
+	});
+	const posts = levelled.map(({ now, next }) => ({ now, post: JSON.stringify(next) }));
+	time('readBuild, one character', () => {
+		const { now, post } = posts[turn++ % posts.length];
+		return readBuild(JSON.parse(post), now, page);
 	});
 	time('builderEntries', () => builderEntries(CAMPAIGN_ID));
 	console.log(`builderEntries: ${entries.length} entries, ${(Buffer.byteLength(JSON.stringify(entries)) / 1024).toFixed(0)} KB as JSON`);

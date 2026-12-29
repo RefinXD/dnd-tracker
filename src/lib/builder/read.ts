@@ -1,0 +1,108 @@
+// A build out of what a page sent, which can be anything: every property is read by a rule of its own, and what has none
+// is dropped. Whether the choices are legal is up to the checker. What it wouldn't notice is refused here.
+// Kept free of the server and the database. Tested in ./builder.test.ts.
+import { ABILITIES, CLASSES, MAGIC_INITIATE, PICK_GROUPS, SKILLS } from '../rules/index.ts';
+import type { Build, ClassLevel, Entry, FeatPick, OptionPick, Scores, SpellPick } from '../rules/types.ts';
+import { featId, type Content } from './options.ts';
+
+const PROBLEM = "This character couldn't be read. Reload the page.";
+const MOST_TEXT = 100;
+const MOST = 60; // of anything but classes and spells
+
+/** These always come from the stored build, never from the page. `acOverride` is an armor class the DM once confirmed by hand. */
+const KEPT = ['name', 'allowed', 'bonuses', 'armor', 'shield', 'acOverride'] as const;
+type Sent = Omit<Build, (typeof KEPT)[number]>;
+
+class Unreadable extends Error {}
+function refuse(): never {
+	throw new Unreadable(PROBLEM);
+}
+
+type Read<T> = (x: unknown) => T;
+/** A rule for every property there is: a new one doesn't compile until it has a rule too. */
+type Rules<T> = { [K in keyof Required<T>]: Read<NonNullable<T[K]>> };
+
+/** Reads what the page sent. `keep` is the stored build: the kept properties come from it, and an id it already has is fine even when the library lost it. */
+export function readBuild(input: unknown, keep: Build, content: Content): { ok: true; build: Build } | { ok: false; problem: string } {
+	try {
+		return { ok: true, build: read(input, keep, content) };
+	} catch (e) {
+		if (e instanceof Unreadable) return { ok: false, problem: e.message };
+		throw e;
+	}
+}
+
+function read(input: unknown, keep: Build, { lookup }: Content): Build {
+	const id = (type: Entry['type'], ...had: (string | undefined)[]): Read<string> => (x) => (typeof x === 'string' && (had.includes(x) || lookup(x)?.type === type) ? x : refuse());
+	const known = (table: object, ...had: (string | undefined)[]): Read<string> => (x) => (typeof x === 'string' && (Object.hasOwn(table, x) || had.includes(x)) ? x : refuse());
+	const classId = known(CLASSES, ...[...keep.classes, ...keep.feats, ...keep.options, ...keep.spells].map((x) => x.classId));
+	const skill = known(SKILLS, ...keep.skills, ...keep.expertise, ...keep.feats.map((f) => f.skill));
+
+	const classLevel: Rules<ClassLevel> = {
+		classId,
+		level: whole(1, 20),
+		subclassId: id('subclass', ...keep.classes.map((c) => c.subclassId)),
+		hpRolls: list(20, (roll) => (roll === null ? null : whole(1, 20)(roll)))
+	};
+	const feat: Rules<FeatPick> = {
+		featId: id('feat', ...keep.feats.map((f) => f.featId)),
+		from: oneOf('background', 'species', 'level', 'fighting-style'),
+		classId,
+		classLevel: whole(1, 20),
+		asi: object(scores(0, 2)),
+		spellList: known(CLASSES, ...keep.feats.map((f) => f.spellList)),
+		skill,
+		mastery: text,
+		detail: text
+	};
+	const option: Rules<OptionPick> = { classId, group: known(PICK_GROUPS, ...keep.options.map((o) => o.group)), name: text };
+	const spell: Rules<SpellPick> = { spellId: id('spell', ...keep.spells.map((p) => p.spellId)), classId, grantedBy: text, prepared: tick };
+	const rules: Rules<Sent> = {
+		version: (x) => (x === 2 ? x : refuse()),
+		speciesId: id('species', keep.speciesId),
+		lineageId: id('lineage', keep.lineageId),
+		backgroundId: id('background', keep.backgroundId),
+		abilityMethod: oneOf('point-buy', 'standard-array', 'rolled', ...(keep.abilityMethod === 'manual' ? (['manual'] as const) : [])),
+		baseScores: object(scores(1, 30), ABILITIES),
+		backgroundBonuses: object(scores(0, 2)),
+		bonusesIncluded: (x) => (tick(x) && !keep.bonusesIncluded ? refuse() : tick(x)),
+		classes: list(12, object(classLevel, ['classId', 'level'])),
+		hpMethod: oneOf('average', 'rolled'),
+		feats: list(MOST, object(feat, ['featId', 'from'])),
+		skills: list(MOST, skill),
+		expertise: list(MOST, skill),
+		options: list(MOST, object(option, ['classId', 'group', 'name'])),
+		spells: list(400, object(spell, ['spellId']))
+	};
+
+	// The kept properties go over what was sent, so the parts keep the order the page has them in.
+	const kept = Object.fromEntries(Object.entries(keep).filter(([key]) => (KEPT as readonly string[]).includes(key)));
+	const all = { ...rules, ...Object.fromEntries(Object.entries(kept).map(([key, value]) => [key, () => value])) } as Rules<Build>;
+	const b = object(all, ['version', 'speciesId', 'backgroundId', 'abilityMethod', 'baseScores', 'backgroundBonuses', 'classes', 'hpMethod', 'feats', 'skills', 'expertise', 'options', 'spells'])({ ...record(input), ...kept });
+
+	if (new Set(b.classes.map((c) => c.classId)).size < b.classes.length) refuse();
+	if (b.classes.some((c) => c.hpRolls?.some((roll) => (roll ?? 0) > (CLASSES[c.classId]?.hitDie ?? 20)))) refuse();
+	if (b.bonusesIncluded && ABILITIES.some((a) => b.backgroundBonuses[a])) refuse(); // they would count twice
+	// The checker doesn't know what other features give, so a spell from one can't be new.
+	const chosen = (p: SpellPick) => b.feats.some((f) => (f.featId === MAGIC_INITIATE ? featId(f) : f.featId) === p.grantedBy && (f.featId === MAGIC_INITIATE || lookup(f.featId)?.spellChoice));
+	const had = (p: SpellPick) => keep.spells.some((k) => k.spellId === p.spellId && k.classId === p.classId && k.grantedBy === p.grantedBy);
+	if (b.spells.some((p) => !had(p) && (p.classId === undefined ? !chosen(p) : p.grantedBy !== undefined))) refuse();
+	return b;
+}
+
+const record = (x: unknown): Record<string, unknown> => (typeof x === 'object' && x !== null && !Array.isArray(x) ? (x as Record<string, unknown>) : refuse());
+const tick: Read<boolean> = (x) => (typeof x === 'boolean' ? x : refuse());
+const text: Read<string> = (x) => (typeof x === 'string' && x.length <= MOST_TEXT ? x : refuse());
+const whole = (min: number, max: number): Read<number> => (x) => (Number.isInteger(x) && (x as number) >= min && (x as number) <= max ? (x as number) : refuse());
+const oneOf = <T extends string>(...words: T[]): Read<T> => (x) => words.find((w) => w === x) ?? refuse();
+const list = <T>(most: number, item: Read<T>): Read<T[]> => (x) => (Array.isArray(x) && x.length <= most ? x.map(item) : refuse());
+const scores = (min: number, max: number) => Object.fromEntries(ABILITIES.map((a) => [a, whole(min, max)])) as Rules<Scores>;
+
+/** Reads the properties that have a rule, in the order they came in. */
+function object<T extends object>(rules: Rules<T>, needed: (keyof T)[] = []): Read<T> {
+	return (x) => {
+		const out: Partial<T> = {};
+		for (const [key, value] of Object.entries(record(x))) if (Object.hasOwn(rules, key) && value !== undefined) out[key as keyof T] = rules[key as keyof T](value) as T[keyof T];
+		return needed.every((key) => out[key] !== undefined) ? (out as T) : refuse();
+	};
+}

@@ -3,7 +3,7 @@
 import { ABILITIES, ABILITY_NAMES, CLASSES, MAGIC_INITIATE, computeSheet, type Sheet } from '../rules/index.ts';
 import type { Build, FeatPick, Lookup, Scores, SpellPick } from '../rules/types.ts';
 import { signed, skillName } from '../library/fields.ts';
-import { METHODS, armorValue, classSpells, featId, featName, groupName, minus, splitName } from './options.ts';
+import { METHODS, classSpells, featId, featName, groupName, minus, splitName } from './options.ts';
 
 /** The numbers a sheet shows; any it doesn't show are left out. */
 export interface SheetNumbers extends Partial<Pick<Sheet, 'scores' | 'hp' | 'ac' | 'initiative' | 'speed' | 'proficiency'>> {
@@ -98,7 +98,7 @@ function without(list: string[], taken: string[]): string[] {
 }
 
 /** "War Caster (+1 Wisdom)": a feat with the choices inside it, apart from its spells. */
-function featChoice(f: FeatPick, lookup: Lookup): string {
+export function featChoice(f: FeatPick, lookup: Lookup): string {
 	const inside = [splitName(f.asi ?? {}), f.skill && skillName(f.skill), f.mastery, f.detail && `${lookup(f.featId)?.asks ?? 'Choice'}: ${f.detail}`].filter(Boolean);
 	return `${featName(featId(f), lookup)}${inside.length ? ` (${inside.join(', ')})` : ''}`;
 }
@@ -136,7 +136,5 @@ function choicesOf(b: Build, imported: Build, lookup: Lookup): Map<string, strin
 		put(`${className(classId)} prepared spells`, ...(classId === 'wizard' ? levelled.filter((p) => p.prepared) : levelled).map(spell));
 	}
 	for (const p of b.spells) if (p.grantedBy) put(`Spells from ${p.grantedBy.startsWith(`${MAGIC_INITIATE}:`) ? featName(p.grantedBy, lookup) : (lookup(p.grantedBy)?.name ?? p.grantedBy)}`, spell(p));
-	put('Armor', b.armor ? armorValue(b.armor) : '');
-	put('Shield', b.shield ? 'Yes' : '');
 	return out;
 }
