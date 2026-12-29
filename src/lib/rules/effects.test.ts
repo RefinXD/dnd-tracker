@@ -113,7 +113,7 @@ test('Magician and Thaumaturge add Wisdom, at least 1, to their two skills', () 
 test('unarmored AC: monks without a shield, barbarians with or without one', () => {
 	const scores = { baseScores: { str: 10, dex: 14, con: 16, int: 10, wis: 16, cha: 10 }, backgroundBonuses: {} };
 	assert.equal(only('monk', 1, scores).ac, 15);
-	assert.equal(only('monk', 1, { ...scores, shield: true }).ac, 14);
+	assert.equal(only('monk', 1, { ...scores, shield: true }).ac, 12); // not trained with shields
 	assert.equal(only('barbarian', 1, { ...scores, shield: true }).ac, 17);
 	assert.equal(only('monk', 1, { ...scores, armor: { base: 11, dexCap: null } }).ac, 13);
 	const classes = [{ classId: 'fighter', level: 3, subclassId: 'champion' }];

@@ -488,7 +488,8 @@ Everyone is proficient with simple weapons. The option Protector adds heavy armo
 | Chain Mail +1 and a shield +1 | 20 |
 | Half Plate with Dexterity 16 | 17, and 18 with Medium Armor Master |
 | Defense, with and without armor | +1, +0 |
-| Monk 3 with Wisdom 16, then with a shield | 15, then 14 and no extra speed |
+| Monk 3 with Wisdom 16, then with a shield | 15, then 12 and no extra speed: a monk isn't trained with shields |
+| Wizard with a shield | nothing added, and a reminder |
 | Barbarian with Constitution 16 and a shield | 17 |
 | Chain Mail with Strength 12 | speed 20 instead of 30, and a reminder |
 | Wizard in Chain Mail | reminder: "Chain Mail: this character isn't trained with heavy armor, so they have disadvantage on Strength and Dexterity rolls and can't cast spells." |

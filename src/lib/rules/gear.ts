@@ -1,5 +1,5 @@
 // What a character wears and is trained with. `wear` is the one place that decides what is worn. Tested in ./gear.test.ts.
-import { acParts, entryEffects, finalScores, modsOf } from './calc.ts';
+import { acParts, entryEffects, finalScores, modsOf, trainedArmor } from './calc.ts';
 import { CLASSES, ORDER_TRAINING } from './data.ts';
 import type { Armor, ArmorKind, Build, Entry, Issue, Item, Lookup, Weapon, Worn } from './types.ts';
 
@@ -35,14 +35,6 @@ export function acLine(b: Build, items: Item[] | null, lookup: Lookup): string {
 	return line.charAt(0).toUpperCase() + line.slice(1);
 }
 
-export function trainedArmor(b: Build, lookup: Lookup): Set<ArmorKind> {
-	return new Set([
-		...b.classes.flatMap((c, i) => CLASSES[c.classId]?.[i ? 'multiclassArmor' : 'armor'] ?? []),
-		...b.options.flatMap((o) => ORDER_TRAINING[o.name] ?? []),
-		...entryEffects(b, lookup).flatMap((e) => e.training ?? [])
-	]);
-}
-
 export function isProficient(b: Build, w: Weapon, lookup: Lookup): boolean {
 	if (w.kind === 'simple' || b.options.some((o) => ORDER_TRAINING[o.name]) || entryEffects(b, lookup).some((e) => e.martial)) return true;
 	return b.classes.some((c, i) => {
@@ -52,7 +44,7 @@ export function isProficient(b: Build, w: Weapon, lookup: Lookup): boolean {
 	});
 }
 
-/** What wearing this costs a character who isn't up to it. Only ever a reminder: the app may not know all their training. */
+/** What wearing this costs a character who isn't up to it. Reminders only: nobody is stopped from wearing something. */
 export function gearReminders(b: Build, items: Item[] | null, lookup: Lookup): Issue[] {
 	const { armor, armorName = 'Armor', shield } = wear(b, items, lookup);
 	const trained = trainedArmor(b, lookup);
@@ -60,7 +52,7 @@ export function gearReminders(b: Build, items: Item[] | null, lookup: Lookup): I
 	const add = (code: string, message: string) => out.push({ code, message, severity: 'warning' });
 	if (armor && !trained.has(armorKind(armor)))
 		add('gear-training', `${armorName}: this character isn't trained with ${armorKind(armor)} armor, so they have disadvantage on Strength and Dexterity rolls and can't cast spells.`);
-	if (shield && !trained.has('shield')) add('gear-training', "Shield: this character isn't trained with shields, so by the rules it gives them no armor class. The number still counts it.");
+	if (shield && !trained.has('shield')) add('gear-training', "Shield: this character isn't trained with shields, so it adds nothing to their armor class.");
 	if (armor?.strength && finalScores(b, lookup).str < armor.strength) add('gear-strength', `${armorName} needs Strength ${armor.strength}, so this character's speed is 10 feet lower.`);
 	return out;
 }

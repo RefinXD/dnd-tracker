@@ -1,6 +1,6 @@
 // Derived numbers. Pure functions of a Build plus the content lookup.
-import { ABILITIES, ABILITY_NAMES, CLASSES, FULL_SLOTS, ORDER_SKILLS, PACT_SLOTS, SKILLS } from './data.ts';
-import type { Ability, Build, CasterKind, Effects, Entry, Lookup, Scores, Worn } from './types.ts';
+import { ABILITIES, ABILITY_NAMES, CLASSES, FULL_SLOTS, ORDER_SKILLS, ORDER_TRAINING, PACT_SLOTS, SKILLS } from './data.ts';
+import type { Ability, ArmorKind, Build, CasterKind, Effects, Entry, Lookup, Scores, Worn } from './types.ts';
 
 export const mod = (score: number) => Math.floor((score - 10) / 2);
 export const totalLevel = (b: Build) => b.classes.reduce((n, c) => n + c.level, 0);
@@ -134,6 +134,14 @@ export interface Sheet {
 	slots: Slots;
 }
 
+export function trainedArmor(b: Build, lookup: Lookup): Set<ArmorKind> {
+	return new Set([
+		...b.classes.flatMap((c, i) => CLASSES[c.classId]?.[i ? 'multiclassArmor' : 'armor'] ?? []),
+		...b.options.flatMap((o) => ORDER_TRAINING[o.name] ?? []),
+		...entryEffects(b, lookup).flatMap((e) => e.training ?? [])
+	]);
+}
+
 /** The abilities this character can add to armor class while wearing no armor. Only one of them counts. */
 function unarmoredAbilities(b: Build, lookup: Lookup): Ability[] {
 	return b.classes.flatMap((c) => {
@@ -165,7 +173,7 @@ export function acParts(b: Worn, mods: Scores, lookup: Lookup): AcPart[] {
 		parts.push({ what: 'no armor', n: 10 }, { what: ABILITY_NAMES.dex, n: mods.dex });
 		if (best) parts.push({ what: ABILITY_NAMES[best], n: Math.max(0, mods[best]) });
 	}
-	if (b.shield) parts.push({ what: 'shield', n: 2, plus: b.shieldBonus });
+	if (b.shield && trainedArmor(b, lookup).has('shield')) parts.push({ what: 'shield', n: 2, plus: b.shieldBonus }); // no training, no bonus
 	for (const { name, effects } of entries) parts.push({ what: name, n: (effects?.ac ?? 0) + (b.armor ? (effects?.acInArmor ?? 0) : 0) });
 	parts.push({ what: 'other bonus', n: b.bonuses?.ac ?? 0 });
 	return parts.filter((p) => p.n || p.plus);

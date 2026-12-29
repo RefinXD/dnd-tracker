@@ -63,7 +63,7 @@ test('Defense counts only while wearing armor', () => {
 test('a shield takes a monk’s extra armor class and speed away, and not a barbarian’s', () => {
 	const monk = build({ wis: 16 }, is('monk'));
 	assert.deepEqual([sheet(monk).ac, sheet(monk).speed], [15, 40]);
-	assert.deepEqual([sheet(monk, item('shield')).ac, sheet(monk, item('shield')).speed], [14, 30]);
+	assert.deepEqual([sheet(monk, item('shield')).ac, sheet(monk, item('shield')).speed], [12, 30]); // not trained, so no +2 either
 	assert.equal(ac(build({ con: 16 }, is('barbarian')), item('shield')), 17);
 });
 
@@ -80,7 +80,9 @@ test('a reminder for armor and a shield without training, only while worn', () =
 	const wizard = build({}, is('wizard'));
 	const messages = (b: Build, ...items: Item[]) => gearReminders(b, items, lookup).map((i) => i.message);
 	assert.deepEqual(messages(wizard, item('chain-mail')), ["Chain Mail: this character isn't trained with heavy armor, so they have disadvantage on Strength and Dexterity rolls and can't cast spells."]);
-	assert.match(messages(wizard, item('shield'))[0], /^Shield: this character isn't trained with shields, so /);
+	assert.deepEqual(messages(wizard, item('shield')), ["Shield: this character isn't trained with shields, so it adds nothing to their armor class."]);
+	assert.equal(ac(wizard, item('shield')), ac(wizard));
+	assert.equal(ac(wizard, item('shield', { bonus: 1 })), ac(wizard));
 	assert.deepEqual(messages(wizard, item('chain-mail', off), item('shield', off)), []);
 	assert.deepEqual(messages(build({}, { ...is('wizard'), ...feat('trained') }), item('half-plate'), item('shield')), []);
 	assert.deepEqual(gearReminders(wizard, null, lookup), []);

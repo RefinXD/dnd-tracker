@@ -61,7 +61,8 @@ Money and other notes:  40 gp
   field **Other armor class bonus**.
 - Two rules are added, because nobody checks the number any more: **Defense** gives +1 while wearing armor, and **Medium
   Armor Master** counts up to 3 Dexterity in medium armor.
-- **Reminders, never a block:** armor or a shield the character isn't trained with (disadvantage, and no spellcasting), and
+- **A shield without training** adds nothing, as the rules say.
+- **Reminders, never a block:** armor the character isn't trained with (disadvantage, and no spellcasting), such a shield, and
   heavy armor without the Strength for it (speed 10 feet lower, which the sheet applies).
 
 ### Actions (PR B)
