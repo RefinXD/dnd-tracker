@@ -15,7 +15,7 @@ export interface Option extends SpellTags {
 
 export interface Content {
 	lookup: Lookup;
-	catalog: Entry[]; // every approved entry
+	catalog: Entry[]; // the approved entries to choose from
 }
 
 export const makeContent = (entries: Entry[]): Content => ({ lookup: makeLookup(entries), catalog: entries });

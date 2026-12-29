@@ -85,13 +85,13 @@ export function choicesFor(base: Build, now: Build, content: Content): { section
 			if ('options' in f) f.options.sort((a, b) => Number(!!a.blocked) - Number(!!b.blocked));
 		}
 		s.fresh = s.fields.some((f) => f.fresh);
-		// The checker counts a roll nobody entered as the average, so asking for a new one is up to the page.
+		// The checker says nothing about a roll nobody entered, which counts as the average, so a new empty one is counted here.
 		s.open = toSettle(s.fields.flatMap((f) => f.issues)).length + s.fields.filter((f) => f.kind === 'number' && f.fresh && f.value === null).length;
 	}
 	return { sections, other };
 }
 
-/** A field that wasn't there, or one with room for more. Another answer to the same question isn't new. */
+/** A field that wasn't there, one with room for more, or a level that went up. Another answer to the same question isn't new. */
 function isNew(f: Field, before?: Field): boolean {
 	if (!before) return true;
 	if (f.kind === 'checks') return before.kind === 'checks' && f.count > before.count;

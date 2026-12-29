@@ -117,7 +117,7 @@ export const expertisePicks = (b: Build, lookup: Lookup) =>
 		...entriesOf(b, lookup).flatMap((e) => slotsFor(e.name, e.expertiseChoice))
 	]);
 
-/** Whether a class can pick this spell at some level. How high it can cast is up to `maxSpellLevel`. */
+/** Whether this spell is on a list the class can pick from now. How high it can cast is up to `maxSpellLevel`. */
 export function onSpellList(spell: Entry, c: ClassLevel, lookup: Lookup): boolean {
 	const lists = spell.classes ?? [];
 	if (lists.includes(c.classId) || lists.includes(`${c.classId}:${c.subclassId}`)) return true;
