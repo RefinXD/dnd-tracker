@@ -36,7 +36,8 @@ async function main() {
 	process.env.DATABASE_PATH = copyFrom(process.argv[2]);
 	const { CAMPAIGN_ID, loadContent } = await import('../src/lib/server/content.ts');
 	const { listParty } = await import('../src/lib/server/party/store.ts');
-	const { buildChanges, openPoints } = await import('../src/lib/server/party/settle.ts');
+	const { openPoints } = await import('../src/lib/server/party/settle.ts');
+	const { buildChanges } = await import('../src/lib/builder/changes.ts');
 	const { checkBuild, computeSheet } = await import('../src/lib/rules/index.ts');
 
 	const content = loadContent();

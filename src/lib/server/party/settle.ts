@@ -4,13 +4,12 @@ import {
 	ABILITIES, ABILITY_NAMES, CLASSES, MAGIC_INITIATE, MAGIC_INITIATE_LISTS, SKILLS, SUBCLASS_LEVEL,
 	bonusSplits, casterOf, checkBuild, computeSheet, grantedSpells, maxSpellLevel, methodProblems, skillPicks, skillProficiencies, spellCounts
 } from '../../rules/index.ts';
-import type { Build, FeatPick, Lookup, Scores, SpellPick } from '../../rules/types.ts';
+import type { Build, FeatPick, Scores, SpellPick } from '../../rules/types.ts';
 import {
 	byName, classSpells, featId, featName, initiate, minus, option, originFeatOptions, readSplit, spellOptions, splitId, splitName,
 	type Content, type Option
 } from '../../builder/options.ts';
 import { skillName } from '../../library/fields.ts';
-import { numberPairs, numbersOf } from './core.ts';
 
 interface Base {
 	name: string;
@@ -251,47 +250,4 @@ export function applyAnswers(before: Build, now: Build, form: Record<string, str
 	// The confirmed armor class came from the imported sheet. It moves along only if the calculation gave the same.
 	if (before.acOverride !== undefined && computeSheet(before, lookup).acHint === before.acOverride) b.acOverride = computeSheet(b, lookup).acHint;
 	return { ok: true, build: b };
-}
-
-export interface Change {
-	label: string;
-	before: string; // empty: nothing there
-	after: string;
-}
-
-/** What is different between two builds, in words: the choices, and the numbers that follow from them. */
-export function buildChanges(before: Build, after: Build, lookup: Lookup): { choices: Change[]; numbers: Change[] } {
-	const [x, y] = [choicesOf(before, before, lookup), choicesOf(after, before, lookup)];
-	const choices = [...new Set([...x.keys(), ...y.keys()])].flatMap((label) => {
-		const [old, now] = [x.get(label) ?? [], y.get(label) ?? []];
-		const [gone, fresh] = [old.filter((v) => !now.includes(v)), now.filter((v) => !old.includes(v))];
-		return gone.length || fresh.length ? [{ label, before: gone.join(', '), after: fresh.join(', ') }] : [];
-	});
-	const [was, is] = [computeSheet(before, lookup), computeSheet(after, lookup)];
-	const numbers = numberPairs(numbersOf(was), is).map((p) => ({ label: p.label, before: p.theirs, after: p.ours }));
-	const fresh = numberPairs(numbersOf(is), was).filter((p) => p.ours === 'none').map((p) => ({ label: p.label, before: '', after: p.theirs }));
-	return { choices, numbers: [...numbers, ...fresh] };
-}
-
-function choicesOf(b: Build, imported: Build, lookup: Lookup): Map<string, string[]> {
-	const out = new Map<string, string[]>();
-	const put = (label: string, ...values: string[]) => out.set(label, [...(out.get(label) ?? []), ...values.filter(Boolean)]);
-	const spell = (p: SpellPick) => lookup(p.spellId)?.name ?? p.spellId;
-
-	put('Background bonuses', splitName(b.backgroundBonuses));
-	// Starting scores follow from the split when the import had them included, so they show only when they were changed.
-	const start = imported.bonusesIncluded ? minus(imported.baseScores, b.backgroundBonuses) : imported.baseScores;
-	for (const a of ABILITIES) if (b.baseScores[a] !== start[a]) put('Starting scores', `${ABILITY_NAMES[a]} ${b.baseScores[a]} instead of ${start[a]}`);
-	put('Origin feats', ...b.feats.filter((f) => f.from === 'background' || f.from === 'species').map((f) => featName(featId(f), lookup)));
-	for (const c of b.classes) put(`${CLASSES[c.classId]?.name ?? c.classId} subclass`, c.subclassId ? (lookup(c.subclassId)?.name ?? c.subclassId) : '');
-	put('Skills', ...b.skills.map(skillName));
-	for (const { classId } of b.classes) {
-		const { cantrips, levelled } = classSpells(b, classId, lookup);
-		const name = CLASSES[classId]?.name ?? classId;
-		put(`${name} cantrips`, ...cantrips.map(spell));
-		if (classId === 'wizard') put('Spellbook', ...levelled.map(spell));
-		put(`${name} prepared spells`, ...levelled.filter((p) => p.prepared).map(spell));
-	}
-	for (const p of b.spells) if (p.grantedBy) put(`Spells from ${p.grantedBy.startsWith(`${MAGIC_INITIATE}:`) ? featName(p.grantedBy, lookup) : (lookup(p.grantedBy)?.name ?? p.grantedBy)}`, spell(p));
-	return out;
 }
