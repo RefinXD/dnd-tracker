@@ -46,7 +46,6 @@ const druid = (over: Partial<Build> = {}): Build => ({
 	expertise: [],
 	options: [{ classId: 'druid', group: 'primal-order', name: 'Warden' }],
 	spells: cast('druid', true, 'c1', 'c2'),
-	acOverride: 12,
 	...over
 });
 const fighter = (over: Partial<Build> = {}): Build =>
@@ -201,11 +200,9 @@ test('fields that were not shown change nothing', () => {
 	assert.deepEqual(r.build, druid());
 });
 
-test('armor class follows the answers only if the calculation agreed before', () => {
-	const armored = (acOverride: number) => fighter({ baseScores: { str: 15, dex: 13, con: 14, int: 12, wis: 10, cha: 8 }, backgroundId: 'old', acOverride });
-	const ac = (n: number) => good(armored(n), armored(n), { split: 'str:2,dex:1' }).acOverride;
-	assert.equal(ac(11), 12);
-	assert.equal(ac(15), 15);
+test('armor class follows the answers', () => {
+	const b = fighter({ baseScores: { str: 15, dex: 13, con: 14, int: 12, wis: 10, cha: 8 }, backgroundId: 'old' });
+	assert.deepEqual([b, good(b, b, { split: 'str:2,dex:1' })].map((x) => computeSheet(x, lookup).ac), [11, 12]);
 });
 
 test('changes list choices and numbers, before and after', () => {

@@ -12,7 +12,8 @@ const entries: Entry[] = [
 	{ id: 'alert', type: 'feat', name: 'Alert', featKind: 'origin', effects: { initiativeProficiency: true } },
 	{ id: 'thief', type: 'subclass', name: 'Thief', classes: ['rogue'] },
 	{ id: 'dagger', type: 'equipment', name: 'Dagger', weapon: { kind: 'simple', ranged: false, properties: ['finesse', 'light', 'thrown'], mastery: 'Nick' } },
-	{ id: 'shortbow', type: 'equipment', name: 'Shortbow', weapon: { kind: 'simple', ranged: true, properties: ['ammunition', 'two-handed'], mastery: 'Vex' } }
+	{ id: 'shortbow', type: 'equipment', name: 'Shortbow', weapon: { kind: 'simple', ranged: true, properties: ['ammunition', 'two-handed'], mastery: 'Vex' } },
+	{ id: 'chain-mail', type: 'equipment', name: 'Chain Mail', armor: { base: 16, dexCap: 0 } }
 ];
 const lookup = makeLookup(entries);
 
@@ -66,6 +67,16 @@ test('every kind of number is compared, with both values in the message', () => 
 test('a complete matching draft can be accepted', () => {
 	const r = reviewBuild(build(), lookup, imported({ hp: 24 }));
 	assert.deepEqual([r.differences, r.problems, r.toSettle, r.canAccept], [[], [], [], true]);
+});
+
+test('a review counts what is worn, also in the build it was imported as', () => {
+	const items = [{ id: '1', entryId: 'chain-mail', name: 'Chain Mail', count: 1, inUse: true }];
+	const now = build({ feats: [] });
+	const theirs = { ...imported({ ac: 16 }), before: build() };
+	const r = reviewBuild(now, lookup, theirs, items);
+	assert.deepEqual([r.sheet.ac, r.differences], [16, []]);
+	assert.deepEqual(messages(reviewBuild(now, lookup, theirs, []).differences), ['Armor class: 16 on D&D Beyond, 13 here.']);
+	assert.equal(reviewBuild(now, lookup, theirs).sheet.ac, 13);
 });
 
 test('a weapon mastery the library does not know is a reminder, and does not stop it', () => {

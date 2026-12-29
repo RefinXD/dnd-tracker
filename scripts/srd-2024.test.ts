@@ -2,8 +2,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { canMaster } from '../src/lib/rules/data.ts';
-import { CLASS_OPTIONS } from './srd-2024.ts';
-import { armorOf, weaponOf } from './srd-items.ts';
+import { CLASS_OPTIONS, FEAT_DATA } from './srd-2024.ts';
+import { armorOf, isShield, weaponOf } from './srd-items.ts';
 
 const byId = new Map(CLASS_OPTIONS.map((o) => [o.id, o]));
 const named = (group: string) => CLASS_OPTIONS.filter((o) => o.data.group === group);
@@ -47,10 +47,15 @@ test('a weapon from the open data', () => {
 });
 
 test('armor from the open data, without shields', () => {
-	const armor = (armor_class: object, category = 'Armor') => armorOf({ name: 'Test', equipment_categories: ref(category), armor_class });
+	const armor = (armor_class: object, category = 'Armor', str_minimum?: number) => armorOf({ name: 'Test', equipment_categories: ref(category), armor_class, str_minimum });
 	assert.deepEqual(armor({ base: 11, dex_bonus: true }), { base: 11, dexCap: null });
 	assert.deepEqual(armor({ base: 14, dex_bonus: true, max_bonus: 2 }), { base: 14, dexCap: 2 });
 	assert.deepEqual(armor({ base: 16, dex_bonus: false, max_bonus: 0 }), { base: 16, dexCap: 0 });
+	assert.deepEqual(armor({ base: 16, dex_bonus: false }, 'Armor', 13), { base: 16, dexCap: 0, strength: 13 });
+	assert.deepEqual(armor({ base: 14, dex_bonus: false }, 'Armor', 0), { base: 14, dexCap: 0 });
 	assert.equal(armor({ base: 2, dex_bonus: false }, 'Shields'), undefined);
+	assert.deepEqual(['Shields', 'Armor'].map((c) => isShield({ name: 'Test', equipment_categories: ref(c) })), [true, false]);
 	assert.equal(armorOf({ name: 'Rope', equipment_categories: ref('Adventuring Gear') }), undefined);
 });
+
+test('Defense adds armor class only in armor', () => assert.deepEqual(FEAT_DATA.defense.effects, { acInArmor: 1 }));

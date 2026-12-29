@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { canEdit, canSee, entryIdsIn, likePattern, newEntryId, parseEntry, parseNotes, toValues, type FindEntry } from './core.ts';
 import type { EntryType, FormValues } from '../../library/fields.ts';
 import type { Build } from '../../rules/types.ts';
+import type { EntryData } from '../db/schema.ts';
 
 const find: FindEntry = (id) =>
 	({ dwarf: { type: 'species' as const }, tough: { type: 'feat' as const, featKind: 'origin' as const }, grappler: { type: 'feat' as const, featKind: 'general' as const }, 'magic-initiate': { type: 'feat' as const, featKind: 'origin' as const }, 'eldritch-knight': { type: 'subclass' as const, classes: ['fighter'] }, fireball: { type: 'spell' as const }, 'option-pact-of-the-blade': { type: 'class-option' as const, classes: ['warlock'], group: 'invocation' as const } })[id];
@@ -116,7 +117,14 @@ test('editing without changes keeps an entry the same', () => {
 		['feat', { featKind: 'general', raises: ['int', 'wis'], saveFromRaise: 'on', expertisePicks: '1', skillOrExpertise: ['arcana', 'history'], spellPicks: '1', spellPickLevel: '1', spellPickSchools: ['Divination', 'Enchantment'], weaponMastery: 'on', asks: 'Damage type' }],
 		['feat', { spellPicks: 'proficiency', spellPickLevel: '1', spellPickRitual: 'on' }],
 		['class-option', { group: 'invocation', level: '5', needs: 'option-pact-of-the-blade', repeatable: 'on', reminder: 'needs a warlock cantrip' }],
-		['class-option', { group: 'metamagic' }]
+		['class-option', { group: 'metamagic' }],
+		['feat', { featKind: 'fighting-style', acInArmor: '1', mediumDexCap: '3', training: ['medium', 'shield'], martial: 'on' }],
+		['subclass', { class: 'bard', training: ['medium', 'shield'], martial: 'on' }],
+		['equipment', { category: 'Odd blade', cost: '5 gp', weaponKind: 'martial', weaponRanged: 'on', weaponProperties: ['heavy', 'two-handed'], weaponMastery: 'Slow' }],
+		['equipment', { armorKind: 'heavy', armorBase: '16', armorStrength: '13' }],
+		['equipment', { armorKind: 'shield' }],
+		['magic-item', { rarity: 'Rare', weaponKind: 'simple', weaponMastery: 'Topple' }],
+		['magic-item', { rarity: 'Rare', armorKind: 'light', armorBase: '12' }]
 	];
 	for (const [type, o] of cases) {
 		const v = good(type, o);
@@ -138,6 +146,37 @@ test('saving a feat keeps the spells it always gives', () => {
 	const feat = { ...basics, wikidotUrl: null, data: { raises: ['int' as const], spells: [{ level: 1, spellId: 'guidance' }] } };
 	const again = parseEntry('feat', toValues(feat, nameOf), find, findSpell);
 	assert.deepEqual(again.ok && again.value.data, feat.data);
+});
+
+test('saving equipment or a magic item keeps its weapon, armor and shield', () => {
+	const gear: Partial<EntryData>[] = [
+		{ weapon: { kind: 'martial', ranged: false, properties: ['finesse', 'light', 'thrown'], mastery: 'Nick' } },
+		{ weapon: { kind: 'simple', ranged: true, properties: [], mastery: 'Vex' } },
+		{ armor: { base: 11, dexCap: null } },
+		{ armor: { base: 14, dexCap: 2 } },
+		{ armor: { base: 18, dexCap: 0, strength: 15 } },
+		{ shield: true }
+	];
+	for (const type of ['equipment', 'magic-item'] as const)
+		for (const data of gear) {
+			const again = parseEntry(type, toValues({ ...basics, wikidotUrl: null, data }, nameOf), find, findSpell);
+			assert.ok(again.ok);
+			const { weapon, armor, shield } = again.value.data;
+			assert.deepEqual(JSON.parse(JSON.stringify({ weapon, armor, shield })), data);
+		}
+});
+
+test('half a weapon or armor is refused', () => {
+	bad('equipment', { weaponKind: 'martial' }, /Weapon: pick its mastery/);
+	bad('equipment', { weaponMastery: 'Sap' }, /Weapon: say whether it is simple or martial/);
+	bad('equipment', { weaponKind: 'martial', weaponMastery: 'Smash' }, /pick one from the list/);
+	bad('equipment', { weaponKind: 'martial', weaponMastery: 'Sap', weaponProperties: 'pointy' }, /pick from the list/);
+	bad('equipment', { armorKind: 'light' }, /Armor: enter its armor class/);
+	bad('equipment', { armorBase: '14' }, /Armor: pick light, medium, heavy or shield/);
+	bad('equipment', { armorKind: 'shield', armorBase: '2' }, /A shield always gives 2/);
+	bad('equipment', { weaponKind: 'simple', weaponMastery: 'Sap', armorKind: 'light', armorBase: '11' }, /either a weapon or armor/);
+	bad('feat', { training: 'plate' }, /pick from the list/);
+	assert.equal(good('equipment', { category: 'Rope' }).data.weapon, undefined);
 });
 
 test("a feat's choices that make no sense are refused", () => {

@@ -40,7 +40,7 @@ const only = (classId: string, level: number, over: Partial<Build> = {}) => shee
 
 test('feat bonuses to AC, initiative, hit points and speed', () => {
 	const { sheet, plain } = withEntry('feat', { effects: { ac: 1, initiative: 5, hpPerLevel: 2, speed: 10 } });
-	assert.equal(sheet.acHint, plain.acHint + 1);
+	assert.equal(sheet.ac, plain.ac + 1);
 	assert.equal(sheet.initiative, plain.initiative + 5);
 	assert.equal(sheet.hp, plain.hp + 8);
 	assert.equal(sheet.speed, 40);
@@ -55,11 +55,11 @@ test('a subclass adds hit points for its own class levels only', () => {
 test('bonuses add up across species, background, subclass and feat', () => {
 	const entries = base.map((e) => ({ ...e, effects: { ac: 1 } }));
 	const plain = computeSheet(build(), (x) => base.find((e) => e.id === x));
-	assert.equal(computeSheet(build(), (x) => entries.find((e) => e.id === x)).acHint, plain.acHint + 4);
+	assert.equal(computeSheet(build(), (x) => entries.find((e) => e.id === x)).ac, plain.ac + 4);
 });
 
-test('an AC confirmed by the DM is not changed by bonuses', () => {
-	assert.equal(withEntry('feat', { effects: { ac: 1 } }, { acOverride: 18 }).sheet.ac, 18);
+test('an armor class confirmed by hand in an older version is ignored', () => {
+	assert.equal(sheetOf({ acOverride: 18 } as Partial<Build>).ac, 12);
 });
 
 test('save bonus and save proficiency', () => {
@@ -112,12 +112,12 @@ test('Magician and Thaumaturge add Wisdom, at least 1, to their two skills', () 
 
 test('unarmored AC: monks without a shield, barbarians with or without one', () => {
 	const scores = { baseScores: { str: 10, dex: 14, con: 16, int: 10, wis: 16, cha: 10 }, backgroundBonuses: {} };
-	assert.equal(only('monk', 1, scores).acHint, 15);
-	assert.equal(only('monk', 1, { ...scores, shield: true }).acHint, 14);
-	assert.equal(only('barbarian', 1, { ...scores, shield: true }).acHint, 17);
-	assert.equal(only('monk', 1, { ...scores, armor: { base: 11, dexCap: null } }).acHint, 13);
+	assert.equal(only('monk', 1, scores).ac, 15);
+	assert.equal(only('monk', 1, { ...scores, shield: true }).ac, 14);
+	assert.equal(only('barbarian', 1, { ...scores, shield: true }).ac, 17);
+	assert.equal(only('monk', 1, { ...scores, armor: { base: 11, dexCap: null } }).ac, 13);
 	const classes = [{ classId: 'fighter', level: 3, subclassId: 'champion' }];
-	assert.equal(withEntry('champion', { effects: { unarmoredAbility: 'con' } }, { ...scores, classes }).sheet.acHint, 15);
+	assert.equal(withEntry('champion', { effects: { unarmoredAbility: 'con' } }, { ...scores, classes }).sheet.ac, 15);
 });
 
 test('monks and barbarians speed up at the right levels, unless their armor stops it', () => {
