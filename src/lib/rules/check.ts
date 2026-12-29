@@ -1,7 +1,8 @@
 // The rules checker (2024 rules). Returns everything it finds: broken rules, and choices nobody has made yet
 // (`missing`). An empty list means the build is legal and complete.
 import { casterOf, entriesOf, finalScores, maxSpellLevel, proficiencyBonus, skillProficiencies, skillsBeforeFeatPicks, totalLevel } from './calc.ts';
-import { ABILITIES, ABILITY_NAMES, ASI_FEAT, CLASSES, MAGIC_INITIATE, MAGIC_INITIATE_LISTS, PICK_GROUPS, POINT_BUY_COST, SKILLS, STANDARD_ARRAY, SUBCLASS_LEVEL } from './data.ts';
+import { ABILITIES, ABILITY_NAMES, ASI_FEAT, CLASSES, FIXED_OPTIONS, MAGIC_INITIATE, MAGIC_INITIATE_LISTS, PICK_GROUPS, POINT_BUY_COST, SKILLS, STANDARD_ARRAY, SUBCLASS_LEVEL, canMaster } from './data.ts';
+import { optionKey } from './lookup.ts';
 import type { Ability, Build, Entry, FeatPick, Issue, Lookup, Scores } from './types.ts';
 
 export interface CheckOptions {
@@ -316,6 +317,7 @@ export function checkBuild(b: Build, lookup: Lookup, opts: CheckOptions = DEFAUL
 		}
 
 		if (f.mastery && !feat.weaponMastery) add('feat-mastery', `${feat.name} has no weapon mastery to choose.`, path);
+		else if (f.mastery && !lookup(optionKey('weapon-mastery', f.mastery))) unknownOption(feat.name, 'weapon-mastery', f.mastery, path);
 		if (!f.mastery && feat.weaponMastery) missing('feat-mastery', `${feat.name}: choose 1 weapon mastery.`, path);
 		if (!f.detail && feat.asks) missing('feat-detail', `${feat.name}: fill in "${feat.asks}".`, path);
 	}
@@ -371,7 +373,31 @@ export function checkBuild(b: Build, lookup: Lookup, opts: CheckOptions = DEFAUL
 			const name = CLASSES[classId]?.name ?? classId;
 			if (got < want) missing('option-missing', `${name}: choose ${plural(want - got, one, many)}.`, `options.${key}`);
 			if (got > want) add('option-count', `${name} has ${plural(want, one, many)} at this level, not ${got}.`, `options.${key}`);
+			checkPicked(classId, group);
 		}
+	}
+
+	/** The options a class picked from one group, by name. An unknown name gets a reminder and no other check. */
+	function checkPicked(classId: string, group: string) {
+		const path = `options.${classId}/${group}`;
+		const className = CLASSES[classId]?.name ?? classId;
+		const classLevel = b.classes.find((c) => c.classId === classId)?.level;
+		const names = b.options.filter((o) => o.classId === classId && o.group === group).map((o) => o.name);
+		const fixed = FIXED_OPTIONS[group];
+		const found = fixed ? [] : names.flatMap((n) => lookup(optionKey(group, n)) ?? []);
+		for (const n of new Set(names)) if (fixed ? !fixed.includes(n) : !lookup(optionKey(group, n))) unknownOption(className, group, n, path);
+
+		for (const o of new Map(found.map((e) => [e.id, e])).values()) {
+			if (o.weapon && !canMaster(classId, o.weapon)) add('option-weapon', `${className} can't master the ${o.name}.`, path);
+			if (classLevel && o.level && classLevel < o.level) add('option-level', `${o.name} needs ${className} level ${o.level}.`, path);
+			if (o.needs && !found.some((e) => e.id === o.needs)) add('option-needs', `${o.name} needs ${lookup(o.needs)?.name ?? o.needs}.`, path);
+			if (!o.repeatable && found.filter((e) => e.id === o.id).length > 1) add('option-repeat', `${className}: ${o.name} is picked more than once.`, path);
+			if (o.reminder) add('option-confirm', `${o.name}: ${o.reminder}`, path, 'warning');
+		}
+	}
+
+	function unknownOption(owner: string, group: string, name: string, path: string) {
+		add('option-unknown', `${owner}: "${name}" is not a known ${PICK_GROUPS[group]?.[0] ?? group}.`, path, 'warning');
 	}
 
 	function checkSpells() {
