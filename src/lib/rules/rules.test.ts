@@ -428,7 +428,8 @@ test('entries are found by id, and options and weapons by name in any case', () 
 	assert.equal(lookup(optionKey('metamagic', 'Agonizing Blast')), undefined);
 	assert.equal(lookup(optionKey('invocation', 'Agonizing Blast (Eldritch Blast)'))?.id, 'option-agonizing-blast');
 	assert.equal(lookup(optionKey('invocation', 'Laser Blast (Eldritch Blast)')), undefined);
-	const own = makeLookup([...entries, { id: 'hb-blast', type: 'class-option', name: 'Agonizing Blast (Fire)', group: 'invocation' }]);
+	const named = (id: string, name: string): Entry => ({ id, type: 'class-option', name, group: 'invocation' });
+	const own = makeLookup([named('blast', 'Agonizing Blast'), named('hb-blast', 'Agonizing Blast (Fire)')]);
 	assert.equal(own(optionKey('invocation', 'Agonizing Blast (Fire)'))?.id, 'hb-blast'); // the exact name goes first
 	assert.equal(lookup(optionKey('weapon-mastery', 'Torch')), undefined);
 });
