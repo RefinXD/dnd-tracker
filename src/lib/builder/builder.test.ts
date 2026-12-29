@@ -199,7 +199,7 @@ test('an issue is next to the choice it is about', () => {
 		[druid4, 'spell-count', ['prepared.druid']],
 		[unsplitDruid, 'background-bonuses', ['split']],
 		[brokenFighter, 'point-buy-range', ['base.str']],
-		[brokenFighter, 'half-feat', ['feat.fighter.4.raise']],
+		[brokenFighter, 'half-feat', ['feat.fighter.4', 'feat.fighter.4.raise']],
 		[brokenFighter, 'subclass-early', ['subclass.rogue']],
 		[brokenFighter, 'multiclass-prereq', ['level.rogue']],
 		[brokenFighter, 'lineage-species', ['lineage']],
@@ -245,12 +245,12 @@ test('a picked option that breaks a rule stays, with the reason', () => {
 	assert.equal(f.value, 'grappler');
 	assert.equal(optionOf(f, 'grappler')!.blocked, 'needs Strength 13 or Dexterity 13');
 
-	const lost = field({ ...druid3, spells: picks('druid', 'c1', 'c2', 'w1', 'w2', 'w3', 'w4', 'w5', 'fireball') }, 'prepared.druid', 'checks');
-	assert.ok(lost.picked.includes('fireball'));
-	assert.equal(optionOf(lost, 'fireball')!.blocked, 'fireball is not on the Druid spell list');
+	const lost = field({ ...druid3, spells: picks('druid', 'c1', 'c2', 'w1', 'w2', 'w3', 'w4', 'w5', 'charm') }, 'prepared.druid', 'checks');
+	assert.ok(lost.picked.includes('charm'));
+	assert.equal(optionOf(lost, 'charm')!.blocked, 'charm is not on the Druid spell list');
 
 	const skills = field({ ...druid3, skills: ['nature', 'stealth'] }, 'skills', 'checks');
-	assert.match(optionOf(skills, 'stealth')!.blocked!, /no class, background or feature has a pick left/);
+	assert.equal(optionOf(skills, 'stealth')!.blocked, 'no class, background or feature has a pick left that allows it');
 
 	const gone = field({ ...druid3, speciesId: 'gone' }, 'species', 'select');
 	assert.deepEqual(gone.value, 'gone');
@@ -316,6 +316,8 @@ test('origin feats: the one the background gives, or a free pick, with a new lis
 	assert.ok(!ids(field(both, 'feat.species.0', 'select')).includes('magic-initiate:wizard'));
 	assert.ok(ids(field(both, 'feat.species.0', 'select')).includes('magic-initiate:cleric'));
 	assert.ok(ids(field({ ...human, feats: [{ featId: 'skilled', from: 'background' }] }, 'feat.species.0', 'select')).includes('skilled')); // repeatable
+	const taken: Build = { ...human, backgroundId: 'criminal', feats: [{ featId: 'alert', from: 'species' }] };
+	assert.deepEqual(ids(field(taken, 'feat.background', 'select')), ['alert']); // the background gives it anyway
 });
 
 test('what a feat raises', () => {
