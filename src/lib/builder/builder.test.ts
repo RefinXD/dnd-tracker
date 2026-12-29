@@ -447,6 +447,18 @@ test('class options: the ones that cannot be taken yet are last, and some can be
 	assert.deepEqual(ids(field(druid3, 'options.druid.primal-order', 'checks')), ['Magician', 'Warden']);
 });
 
+test('an option stored with a detail keeps it, and is not offered a second time', () => {
+	const plain = (id: string) => id.replace(/ \([^()]*\)$/, '');
+	const detailed = { ...content, lookup: (id: string) => content.lookup(id) ?? content.lookup(plain(id)) };
+	const b: Build = { ...warlock5, options: invocations('Agonizing Blast (Eldritch Blast)', 'Pact of the Blade (Longsword)') };
+	const f = choicesFor(b, b, detailed).sections.flatMap((x) => x.fields).find((x) => x.name === 'options.warlock.invocation')!;
+	assert.ok('options' in f);
+	const names = f.options.map((o) => o.name);
+	assert.ok(names.includes('Agonizing Blast (Eldritch Blast)') && names.includes('Pact of the Blade (Longsword)'));
+	assert.ok(names.includes('Agonizing Blast')); // repeatable
+	assert.ok(!names.includes('Pact of the Blade'));
+});
+
 test('expertise: only skills the character is proficient in', () => {
 	const f = field(wizard(), 'expertise', 'checks');
 	assert.deepEqual([f.picked, f.count, ids(f)], [['arcana'], 1, ['arcana', 'history', 'investigation']]);

@@ -109,6 +109,8 @@ test('a feat at each ability score level', () => {
 	assert.deepEqual(w4([at4('grappler', { dex: 1 })]), []);
 	assert.deepEqual(w4([at4('grappler', { dex: 2 })]), ['half-feat']);
 	assert.deepEqual(w4([at4('boon', { int: 1 })]), ['feat-prereq']);
+	const almost = check(wizard4([at4('grappler', { dex: 1 })], { baseScores: { ...wizard().baseScores, str: 8, dex: 12 } }));
+	assert.ok(codes(almost).includes('feat-prereq')); // the feat's own +1 comes too late
 	assert.deepEqual(w4([at4('alert')]), []);
 	assert.deepEqual(w4([at4('alert', { int: 1 })]), ['half-feat']);
 	assert.deepEqual(w4([{ ...at4('ability-score-improvement', { int: 2 }), classLevel: 3 }]), ['asi-missing', 'choice-level']);

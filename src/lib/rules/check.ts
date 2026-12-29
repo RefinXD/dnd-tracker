@@ -311,7 +311,8 @@ export function checkBuild(b: Build, lookup: Lookup, opts: CheckOptions = DEFAUL
 			taken.add(feat.id);
 			checkRaise(feat, f, at);
 			checkFeatChoices(feat, f, at);
-			for (const p of featPrereqProblems(feat, b, scores, lookup)) add(p.warning ? 'feat-prereq-confirm' : 'feat-prereq', `${feat.name}: ${p.message}`, at, p.warning ? 'warning' : 'error');
+			const without = finalScores({ ...b, feats: b.feats.filter((x) => x !== f) }, lookup); // its own raise comes too late to meet what it needs
+			for (const p of featPrereqProblems(feat, b, without, lookup)) add(p.warning ? 'feat-prereq-confirm' : 'feat-prereq', `${feat.name}: ${p.message}`, at, p.warning ? 'warning' : 'error');
 		}
 		checkMagicInitiate();
 

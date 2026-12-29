@@ -358,12 +358,14 @@ function describe(b: Build, content: Content): { sections: Section[]; places: Ma
 	function named(group: string, picked: string[], offered: Entry[], owned: string[] = [], needs: (e: Entry) => string[] = () => []): Option[] {
 		const key = (name: string) => optionKey(group, name);
 		const taken = new Set(picked.map(key));
+		const known = new Set(picked.map((id) => lookup(key(id))));
 		const has = new Set(owned.map(key));
 		const show = (id: string, e?: Entry): Option => {
-			const name = e ? `${e.name}${e.weapon ? ` (${e.weapon.mastery})` : ''}` : `${id} (not in the library)`;
+			// A stored name can end with a detail, such as which cantrip it is for.
+			const name = e ? `${key(id) === key(e.name) ? e.name : id}${e.weapon ? ` (${e.weapon.mastery})` : ''}` : `${id} (not in the library)`;
 			return { id, name: has.has(key(id)) ? `${name} (you already have it)` : name, ...(e?.repeatable && { repeatable: true }) };
 		};
-		const fresh = [...new Map(offered.map((e) => [key(e.name), e])).values()].filter((e) => !taken.has(key(e.name))).map((e) => {
+		const fresh = [...new Map(offered.map((e) => [key(e.name), e])).values()].filter((e) => !taken.has(key(e.name)) && (e.repeatable || !known.has(e))).map((e) => {
 			const need = needs(e);
 			return need.length ? { ...show(e.name, e), blocked: `needs ${need.join(' and ')}` } : show(e.name, e);
 		});
