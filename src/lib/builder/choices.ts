@@ -342,7 +342,7 @@ export function describe(b: Build, content: Content): { sections: Section[]; pla
 	}
 
 	function weapons(fits: (w: NonNullable<Entry['weapon']>) => boolean): Entry[] {
-		return catalog.filter((e) => e.weapon && fits(e.weapon));
+		return catalog.filter((e) => e.type === 'equipment' && e.weapon && fits(e.weapon));
 	}
 	/** The weapon masteries the character has apart from the ones a field is about. */
 	function masteries(others: (x: FeatPick | Build['options'][number]) => boolean): string[] {

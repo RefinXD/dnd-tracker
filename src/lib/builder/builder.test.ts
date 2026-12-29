@@ -417,6 +417,10 @@ test('weapon masteries: only the weapons this class can master', () => {
 	assert.deepEqual([ids(f('rogue')), f('rogue').count], [['Javelin', 'Rapier'], 2]);
 	assert.ok(!ids(f('barbarian')).includes('Longbow'));
 	assert.equal(field(fighter4, 'options.fighter.weapon-mastery', 'checks').count, 4);
+	const longsword = entries.find((e) => e.weapon && e.name === 'Longsword')!;
+	const magic = makeContent([...entries, { ...longsword, id: 'moon-sword', type: 'magic-item', name: 'Moon Sword' }]);
+	const offered = choicesFor(fighter4, fighter4, magic).sections.flatMap((x) => x.fields).find((x) => x.name === 'options.fighter.weapon-mastery')!;
+	assert.ok('options' in offered && !ids(offered).includes('Moon Sword')); // a mastery is for a kind of weapon
 });
 
 test('class options: the ones that cannot be taken yet are last, and some can be taken again', () => {
