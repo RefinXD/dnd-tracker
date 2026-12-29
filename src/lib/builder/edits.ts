@@ -50,7 +50,7 @@ export function removeClass(b: Build, classId: string, { lookup }: Content): Edi
 	return classes.length === b.classes.length ? { build: b, removed: [] } : settle(b, { ...b, classes }, lookup);
 }
 
-/** Whether these values are a new answer that the field takes. Lists take what they can in `chosen`. */
+/** Whether these values differ from what the field has, and could be an answer. The setters check lists and the range of numbers. */
 function answers(f: Field, values: string[]): boolean {
 	if (f.kind === 'checks') return values.length !== f.picked.length || values.some((v, n) => v !== f.picked[n]);
 	const value = values[0] ?? '';
@@ -84,11 +84,10 @@ const SETTERS: Record<string, (change: Change, ...path: string[]) => Build> = {
 		const roll = within(field, value);
 		if (value && !roll) return b;
 		return changeClass(b, classId, (c) => {
-			// A roll nobody entered is null, which counts as the average and survives being saved.
 			const rolls: (number | null)[] = Array.from({ length: Math.max(c.hpRolls?.length ?? 0, Number(at)) }, (_, i) => c.hpRolls?.[i] ?? null);
 			rolls[Number(at) - 1] = roll ?? null;
 			while (rolls.length && rolls.at(-1) === null) rolls.pop();
-			return put(c, 'hpRolls', rolls.length ? (rolls as number[]) : undefined);
+			return put(c, 'hpRolls', rolls.length ? rolls : undefined);
 		});
 	},
 	feat(change, ...path) {
@@ -215,7 +214,7 @@ const spellName = (p: SpellPick, lookup: Lookup) => lookup(p.spellId)?.name ?? p
 /** Takes out the picks whose place is gone since `before`. That can take the place of others, such as the spells from a feat. */
 function settle(before: Build, after: Build, lookup: Lookup, removed: Removed[] = []): Edited {
 	removed.push(...lostWithLevels(before, after, lookup));
-	// What had no place to begin with is a broken rule the page already shows, not something this change did.
+	// What had no place to begin with stays: this change didn't cause it.
 	const had = new Set(picksOf(before, lookup).filter((p) => p.why).map((p) => p.place));
 	let build = after;
 	for (;;) {
@@ -226,7 +225,7 @@ function settle(before: Build, after: Build, lookup: Lookup, removed: Removed[] 
 	}
 }
 
-/** The choices kept with a class itself, which go when it does: the subclass, and a roll for each level. */
+/** What goes with a class or its levels: the subclass when the class goes, and the roll of each level lost. */
 function lostWithLevels(before: Build, after: Build, lookup: Lookup): Removed[] {
 	return before.classes.flatMap((c, n) => {
 		const name = className(c.classId);

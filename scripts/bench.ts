@@ -67,7 +67,7 @@ async function main() {
 		const { now, next } = levelled[turn++ % levelled.length];
 		return [choicesFor(now, next, page), computeSheet(next, page.lookup), buildChanges(now, next, page.lookup)];
 	});
-	// One change to every field of every character, to the last option it offers. Some take more out than others, so each is timed.
+	// Changes to every field of every character, taken in turn: the last option, or 9 where there are none. Some take more out than others.
 	const changes = levelled.flatMap(({ now, next }) =>
 		choicesFor(next, next, page).sections.flatMap((s) => s.fields.map((f) => ({ now, next, name: f.name, values: 'options' in f ? f.options.slice(-1).map((o) => o.id) : ['9'] })))
 	);

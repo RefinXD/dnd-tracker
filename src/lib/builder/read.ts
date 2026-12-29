@@ -9,7 +9,7 @@ const PROBLEM = "This character couldn't be read. Reload the page.";
 const MOST_TEXT = 100;
 const MOST = 60; // of anything but classes and spells
 
-/** These never come from the page. Older builds can hold some that nothing reads any more, so they are kept by name only. */
+/** These always come from the stored build, never from the page. `acOverride` is an armor class the DM once confirmed by hand. */
 const KEPT = ['name', 'allowed', 'bonuses', 'armor', 'shield', 'acOverride'] as const;
 type Sent = Omit<Build, (typeof KEPT)[number]>;
 
@@ -42,7 +42,7 @@ function read(input: unknown, keep: Build, { lookup }: Content): Build {
 		classId,
 		level: whole(1, 20),
 		subclassId: id('subclass', ...keep.classes.map((c) => c.subclassId)),
-		hpRolls: (x) => list(20, (roll) => (roll === null ? null : whole(1, 20)(roll)))(x) as number[] // null: not rolled yet
+		hpRolls: list(20, (roll) => (roll === null ? null : whole(1, 20)(roll)))
 	};
 	const feat: Rules<FeatPick> = {
 		featId: id('feat', ...keep.feats.map((f) => f.featId)),
@@ -81,7 +81,7 @@ function read(input: unknown, keep: Build, { lookup }: Content): Build {
 	const b = object(all, ['version', 'speciesId', 'backgroundId', 'abilityMethod', 'baseScores', 'backgroundBonuses', 'classes', 'hpMethod', 'feats', 'skills', 'expertise', 'options', 'spells'])({ ...record(input), ...kept });
 
 	if (new Set(b.classes.map((c) => c.classId)).size < b.classes.length) refuse();
-	if (b.classes.some((c) => c.hpRolls?.some((roll) => roll > (CLASSES[c.classId]?.hitDie ?? 20)))) refuse();
+	if (b.classes.some((c) => c.hpRolls?.some((roll) => (roll ?? 0) > (CLASSES[c.classId]?.hitDie ?? 20)))) refuse();
 	if (b.bonusesIncluded && ABILITIES.some((a) => b.backgroundBonuses[a])) refuse(); // they would count twice
 	// The checker doesn't know what other features give, so a spell from one can't be new.
 	const chosen = (p: SpellPick) => b.feats.some((f) => (f.featId === MAGIC_INITIATE ? featId(f) : f.featId) === p.grantedBy && (f.featId === MAGIC_INITIATE || lookup(f.featId)?.spellChoice));

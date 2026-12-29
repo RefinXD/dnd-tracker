@@ -166,7 +166,6 @@ export function spellCounts(b: Build, classId: string, lookup: Lookup): { cantri
 	return { cantrips: (rules.cantrips?.[c.level - 1] ?? 0) + extra, prepared: rules.prepared[c.level - 1] ?? 0, book: classId === 'wizard' ? 6 + 2 * (c.level - 1) + savant : 0 };
 }
 
-/** How many options of a group a class has at its level. */
 export const optionCount = (b: Build, classId: string, group: string) => CLASSES[classId]?.picks?.[group]?.[(b.classes.find((c) => c.classId === classId)?.level ?? 0) - 1] ?? 0;
 
 type Place = Required<Pick<Issue, 'path' | 'pick'>>;
