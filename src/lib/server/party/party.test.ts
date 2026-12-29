@@ -1,7 +1,7 @@
 // Run with: npm run test:party
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { computeSheet } from '../../rules/index.ts';
+import { computeSheet, makeLookup } from '../../rules/index.ts';
 import type { Build, Entry } from '../../rules/types.ts';
 import type { Imported } from '../db/schema.ts';
 import { allow, compareNumbers, disallow, mergeAllowed, readReason, remapIds, reviewBuild } from './core.ts';
@@ -10,9 +10,11 @@ const entries: Entry[] = [
 	{ id: 'orc', type: 'species', name: 'Orc', speed: 30 },
 	{ id: 'old', type: 'background', name: 'Old Hand', originFeat: { id: 'alert' } },
 	{ id: 'alert', type: 'feat', name: 'Alert', featKind: 'origin', effects: { initiativeProficiency: true } },
-	{ id: 'thief', type: 'subclass', name: 'Thief', classes: ['rogue'] }
+	{ id: 'thief', type: 'subclass', name: 'Thief', classes: ['rogue'] },
+	{ id: 'dagger', type: 'equipment', name: 'Dagger', weapon: { kind: 'simple', ranged: false, properties: ['finesse', 'light', 'thrown'], mastery: 'Nick' } },
+	{ id: 'shortbow', type: 'equipment', name: 'Shortbow', weapon: { kind: 'simple', ranged: true, properties: ['ammunition', 'two-handed'], mastery: 'Vex' } }
 ];
-const lookup = (id: string) => entries.find((e) => e.id === id);
+const lookup = makeLookup(entries);
 
 const build = (over: Partial<Build> = {}): Build => ({
 	version: 2,
@@ -64,6 +66,12 @@ test('every kind of number is compared, with both values in the message', () => 
 test('a complete matching draft can be accepted', () => {
 	const r = reviewBuild(build(), lookup, imported({ hp: 24 }));
 	assert.deepEqual([r.differences, r.problems, r.toSettle, r.canAccept], [[], [], [], true]);
+});
+
+test('a weapon mastery the library does not know is a reminder, and does not stop it', () => {
+	assert.deepEqual(reviewBuild(build(), lookup).warnings, []);
+	const r = reviewBuild(build({ options: build().options.map((o) => ({ ...o, name: `Old ${o.name}` })) }), lookup, imported());
+	assert.deepEqual([r.warnings.map((i) => i.code), r.toSettle, r.canAccept], [['option-unknown', 'option-unknown'], [], true]);
 });
 
 test('open choices do not stop it, but differences and rule problems do', () => {

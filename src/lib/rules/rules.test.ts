@@ -1,11 +1,13 @@
 // Run with: npm run test:rules  (node --test --experimental-strip-types)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { checkBuild, computeSheet, grantedSpells, problems, toSettle } from './index.ts';
+import { canMaster, checkBuild, computeSheet, grantedSpells, makeLookup, optionKey, problems, toSettle } from './index.ts';
 import type { Ability, Build, Entry, FeatPick, Issue, Scores, SpellPick } from './types.ts';
 
 const spell = (id: string, level: number, ...classes: string[]): Entry => ({ id, type: 'spell', name: id, level, classes });
 const general = (id: string, name: string, more: Partial<Entry> = {}): Entry => ({ id, type: 'feat', name, featKind: 'general', ...more });
+const weapon = (id: string, name: string, weapon: NonNullable<Entry['weapon']>): Entry => ({ id, type: 'equipment', name, weapon });
+const invocation = (id: string, name: string, more: Partial<Entry> = {}): Entry => ({ id, type: 'class-option', name, group: 'invocation', classes: ['warlock'], ...more });
 const ALL: Ability[] = ['str', 'dex', 'con', 'int', 'wis', 'cha'];
 
 const entries: Entry[] = [
@@ -45,9 +47,17 @@ const entries: Entry[] = [
 	{ ...spell('bolt', 1, 'bard'), school: 'Evocation' },
 	...['rite1', 'rite2', 'rite3'].map((id) => ({ ...spell(id, 1, 'cleric'), school: 'Divination', ritual: true })),
 	spell('fireball', 3, 'wizard', 'sorcerer'),
-	spell('p1', 1, 'paladin'), spell('p2', 2, 'paladin'), spell('p3', 1, 'paladin'), spell('p4', 1, 'paladin'), spell('p5', 1, 'paladin'), spell('p6', 1, 'paladin')
+	spell('p1', 1, 'paladin'), spell('p2', 2, 'paladin'), spell('p3', 1, 'paladin'), spell('p4', 1, 'paladin'), spell('p5', 1, 'paladin'), spell('p6', 1, 'paladin'),
+	weapon('longsword', 'Longsword', { kind: 'martial', ranged: false, properties: ['versatile'], mastery: 'Sap' }),
+	weapon('javelin', 'Javelin', { kind: 'simple', ranged: false, properties: ['thrown'], mastery: 'Slow' }),
+	weapon('longbow', 'Longbow', { kind: 'martial', ranged: true, properties: ['ammunition', 'heavy', 'two-handed'], mastery: 'Slow' }),
+	weapon('rapier', 'Rapier', { kind: 'martial', ranged: false, properties: ['finesse'], mastery: 'Vex' }),
+	{ id: 'torch', type: 'equipment', name: 'Torch' },
+	invocation('option-pact-of-the-blade', 'Pact of the Blade'),
+	invocation('option-thirsting-blade', 'Thirsting Blade', { level: 5, needs: 'option-pact-of-the-blade' }),
+	invocation('option-agonizing-blast', 'Agonizing Blast', { repeatable: true, reminder: 'needs a warlock cantrip that deals damage' })
 ];
-const lookup = (id: string) => entries.find((e) => e.id === id);
+const lookup = makeLookup(entries);
 const s = (str: number, dex: number, con: number, int: number, wis: number, cha: number): Scores => ({ str, dex, con, int, wis, cha });
 const picks = (classId: string, ...ids: string[]): SpellPick[] => ids.map((spellId) => ({ classId, spellId, prepared: true }));
 const initiate = (list: string, ...ids: string[]): SpellPick[] => ids.map((spellId) => ({ spellId, grantedBy: `magic-initiate:${list}`, prepared: true }));
@@ -259,7 +269,8 @@ test('a feat that gives spells: the right number, level, school and ritual', () 
 
 test('a feat can ask for a weapon mastery, or for something the app only writes down', () => {
 	assert.deepEqual(featIssues(at4('weapon-master', { str: 1 })), { ...fine, open: ['feat-mastery'] });
-	assert.deepEqual(featIssues(at4('weapon-master', { str: 1 }, { mastery: 'Longsword' })).open, []);
+	assert.deepEqual(featIssues(at4('weapon-master', { str: 1 }, { mastery: 'Longsword' })), fine);
+	assert.deepEqual(featIssues(at4('weapon-master', { str: 1 }, { mastery: 'Laser Sword' })), { ...fine, reminders: ['option-unknown'] });
 	assert.deepEqual(featIssues(at4('grappler', { str: 1 }, { mastery: 'Longsword' })), { ...fine, broken: ['feat-mastery'] });
 	assert.deepEqual(featIssues(at4('elemental-adept', { int: 1 })), { ...fine, open: ['feat-detail'] });
 	assert.deepEqual(featIssues(at4('elemental-adept', { int: 1 }, { detail: 'Fire' })), fine);
@@ -407,6 +418,72 @@ test('weapon masteries and invocations are counted', () => {
 	assert.deepEqual(codes(toSettle(check(paladin({ options: one })))), ['option-missing']);
 	assert.deepEqual(codes(problems(check(paladin({ options: [...paladin().options, { classId: 'paladin', group: 'weapon-mastery', name: 'Mace' }] })))), ['option-count']);
 	assert.deepEqual(codes(problems(check(wizard({ options: one.map((o) => ({ ...o, classId: 'wizard' })) })))), ['option-count']);
+});
+
+test('entries are found by id, and options and weapons by name in any case', () => {
+	assert.equal(lookup('longsword')?.name, 'Longsword');
+	assert.equal(optionKey('invocation', 'Agonizing Blast'), 'option:invocation:agonizing blast');
+	assert.equal(lookup(optionKey('invocation', 'AGONIZING blast'))?.id, 'option-agonizing-blast');
+	assert.equal(lookup(optionKey('weapon-mastery', 'longsword'))?.id, 'longsword');
+	assert.equal(lookup(optionKey('metamagic', 'Agonizing Blast')), undefined);
+	assert.equal(lookup(optionKey('weapon-mastery', 'Torch')), undefined);
+});
+
+test('which weapons a class can master', () => {
+	const [longsword, longbow, rapier, javelin] = ['longsword', 'longbow', 'rapier', 'javelin'].map((id) => lookup(id)!.weapon!);
+	assert.equal(canMaster('barbarian', longbow), false);
+	assert.equal(canMaster('barbarian', longsword), true);
+	assert.equal(canMaster('rogue', longsword), false);
+	assert.equal(canMaster('rogue', rapier), true);
+	assert.equal(canMaster('rogue', { ...longsword, properties: ['light'] }), true);
+	assert.equal(canMaster('rogue', javelin), true);
+	assert.equal(canMaster('fighter', longbow), true);
+});
+
+/** The issues of a class's options by name, apart from how many there should be. */
+function optionIssues(classId: string, level: number, group: string, ...names: string[]) {
+	const b = paladin({ classes: [{ classId, level }], options: names.map((name) => ({ classId, group, name })) });
+	const found = check(b).filter((i) => i.code.startsWith('option') && !['option-missing', 'option-count'].includes(i.code));
+	return { broken: codes(problems(found)), reminders: codes(found.filter((i) => i.severity === 'warning')) };
+}
+
+test('an invocation can need a level, another invocation, or a word from the DM', () => {
+	const warlock = (level: number, ...names: string[]) => optionIssues('warlock', level, 'invocation', ...names);
+	assert.deepEqual(warlock(5, 'Pact of the Blade', 'Thirsting Blade'), { broken: [], reminders: [] });
+	assert.deepEqual(warlock(4, 'Pact of the Blade', 'Thirsting Blade'), { broken: ['option-level'], reminders: [] });
+	assert.deepEqual(warlock(5, 'Thirsting Blade'), { broken: ['option-needs'], reminders: [] });
+	assert.deepEqual(warlock(5, 'Pact of the Blade', 'Pact of the Blade'), { broken: ['option-repeat'], reminders: [] });
+	assert.deepEqual(warlock(5, 'Agonizing Blast', 'Agonizing Blast'), { broken: [], reminders: ['option-confirm'] });
+});
+
+test('a level an option needs is a level in its own class', () => {
+	const b = paladin({ classes: [{ classId: 'warlock', level: 4 }, { classId: 'paladin', level: 3, subclassId: 'devotion' }], options: ['Pact of the Blade', 'Thirsting Blade'].map((name) => ({ classId: 'warlock', group: 'invocation', name })) });
+	assert.ok(codes(check(b)).includes('option-level'));
+});
+
+test('weapon masteries: only weapons the class can master, each once', () => {
+	assert.deepEqual(optionIssues('fighter', 1, 'weapon-mastery', 'Longsword', 'Longbow'), { broken: [], reminders: [] });
+	assert.deepEqual(optionIssues('barbarian', 1, 'weapon-mastery', 'Longsword', 'Longbow'), { broken: ['option-weapon'], reminders: [] });
+	assert.deepEqual(optionIssues('rogue', 1, 'weapon-mastery', 'Rapier', 'Rapier'), { broken: ['option-repeat'], reminders: [] });
+});
+
+test('a stored name the library does not know is only a reminder, and still counts as a pick', () => {
+	const unknown = { broken: [], reminders: ['option-unknown'] };
+	assert.deepEqual(optionIssues('fighter', 1, 'weapon-mastery', 'Laser Sword'), unknown);
+	assert.deepEqual(optionIssues('fighter', 1, 'weapon-mastery', 'Laser Sword', 'Laser Sword'), unknown);
+	assert.deepEqual(optionIssues('druid', 1, 'primal-order', 'Knight'), unknown);
+	assert.deepEqual(optionIssues('druid', 1, 'primal-order', 'Warden'), { broken: [], reminders: [] });
+	assert.deepEqual(optionIssues('cleric', 1, 'divine-order', 'Protector'), { broken: [], reminders: [] });
+	const b = paladin({ options: ['Laser Sword', 'Moon Hammer'].map((name) => ({ classId: 'paladin', group: 'weapon-mastery', name })) });
+	assert.deepEqual(codes(check(b)), ['option-unknown', 'option-unknown']);
+	assert.deepEqual(codes(checkBuild(paladin(), (id) => entries.find((e) => e.id === id))), ['option-unknown', 'option-unknown']); // a lookup by id only
+});
+
+test('every issue says which choice it belongs to', () => {
+	const feat = check(wizard4([at4('keen-mind', { int: 1 })])).filter((i) => ['feat-skill', 'half-feat'].includes(i.code));
+	assert.deepEqual(feat.map((i) => i.path), ['feats.keen-mind', 'feats.keen-mind']);
+	const option = check(paladin({ options: [{ classId: 'paladin', group: 'weapon-mastery', name: 'Laser Sword' }] }));
+	assert.deepEqual(option.map((i) => i.path), ['options.paladin/weapon-mastery', 'options.paladin/weapon-mastery']);
 });
 
 const multi = (classes: Build['classes'], cha = 16) => paladin({ baseScores: s(15, 10, 14, 8, 10, cha), classes, spells: [] });
