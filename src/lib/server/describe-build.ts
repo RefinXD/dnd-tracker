@@ -1,5 +1,5 @@
 // A build in words, for the character page: names instead of ids, and choices grouped the way a player reads them.
-import { ABILITIES, ABILITY_NAMES, CLASSES, PICK_GROUPS, gearOf, grantedSpells, type Sheet } from '#lib/rules/index.ts';
+import { ABILITIES, ABILITY_NAMES, CLASSES, PICK_GROUPS, gearOf, grantedSpells, trainedArmor, type Sheet } from '#lib/rules/index.ts';
 import type { Build, FeatPick, Item, Lookup } from '#lib/rules/types.ts';
 import type { loadContent } from './content.ts';
 
@@ -77,8 +77,8 @@ export function describeBuild(b: Build, sheet: Sheet, { lookup, row }: ReturnTyp
 	};
 }
 
-/** An equipment list for the page: what each item is, and what it gives. */
-export const describeItems = (items: Item[], lookup: Lookup) =>
+/** An equipment list for the page: what each item is, and what it gives this character. */
+export const describeItems = (items: Item[], b: Build, lookup: Lookup) =>
 	items.map((i) => {
 		const { weapon, armor, shield } = gearOf(i, lookup);
 		const kind = weapon ? ('weapon' as const) : armor ? ('armor' as const) : shield ? ('shield' as const) : null;
@@ -89,7 +89,7 @@ export const describeItems = (items: Item[], lookup: Lookup) =>
 			bonus: i.bonus ?? 0,
 			inUse: !!i.inUse,
 			kind,
-			gives: armor ? `${armor.base + (i.bonus ?? 0)}` : shield ? `+${2 + (i.bonus ?? 0)}` : '',
+			gives: armor ? `${armor.base + (i.bonus ?? 0)}` : shield && trainedArmor(b, lookup).has('shield') ? `+${2 + (i.bonus ?? 0)}` : '',
 			entryId: i.entryId && lookup(i.entryId) ? i.entryId : null,
 			magic: lookup(i.entryId ?? '')?.type === 'magic-item',
 			actsAs: i.actsAs ? { id: i.actsAs, name: lookup(i.actsAs)?.name ?? i.actsAs } : null

@@ -44,7 +44,7 @@ export const load = (({ locals, params, url }) => {
 		notes: c.notes,
 		equipment: {
 			text: c.equipment,
-			items: c.items && describeItems(c.items, lookup),
+			items: c.items && describeItems(c.items, build, lookup),
 			canEdit,
 			search,
 			found: itemChoices(me.campaignId, search),
