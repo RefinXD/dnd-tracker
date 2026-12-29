@@ -14,7 +14,8 @@ import type { EntryData } from '../src/lib/server/db/schema.ts';
 import { CLASSES, SKILLS, SUBCLASS_LEVEL } from '../src/lib/rules/data.ts';
 import type { Ability, Build, Entry, GrantedSpell, Scores } from '../src/lib/rules/types.ts';
 import { SRD_SPELL_TAGS } from './spell-tags.ts';
-import { FEAT_DATA, LINEAGE_DATA, SPECIES_DATA, SUBCLASS_DATA } from './srd-2024.ts';
+import { CLASS_OPTIONS, FEAT_DATA, LINEAGE_DATA, SPECIES_DATA, SUBCLASS_DATA } from './srd-2024.ts';
+import { armorOf, weaponOf } from './srd-items.ts';
 
 const CANDIDATE_BASES = [
 	process.env.SRD_BASE_URL,
@@ -144,7 +145,7 @@ async function srdRows(): Promise<Row[]> {
 			},
 			description: text(s.description, s.higher_level && `At higher levels: ${s.higher_level}`)
 		});
-	rows.push(...classRows(classes, features), ...itemRows(equipment, magicItems));
+	rows.push(...classRows(classes, features), ...itemRows(equipment, magicItems), ...CLASS_OPTIONS.map((o): Row => ({ ...o, type: 'class-option' })));
 
 	// Rows are saved by id, so a repeated id would silently replace an entry.
 	const byId = new Map<string, Row>();
@@ -249,7 +250,9 @@ function itemRows(equipment: any[], magicItems: any[]): Row[] {
 			data: {
 				category: kind,
 				cost: x.cost ? `${x.cost.quantity} ${x.cost.unit}` : undefined,
-				weight: x.weight ? `${x.weight} lb.` : undefined
+				weight: x.weight ? `${x.weight} lb.` : undefined,
+				weapon: weaponOf(x),
+				armor: armorOf(x)
 			},
 			description: text(facts, x.description)
 		});
@@ -327,7 +330,7 @@ async function main() {
 	});
 	if (removed) console.log(`Removed ${removed} SRD entries that are no longer in the data.`);
 	const count = (t: string) => rows.filter((r) => r.type === t).length;
-	console.log(`SRD: ${count('species')} species, ${count('lineage')} lineages, ${count('background')} backgrounds, ${count('feat')} feats, ${count('subclass')} subclasses, ${count('spell')} spells, ${count('class')} classes, ${count('class-feature') + count('subclass-feature')} class features, ${count('equipment')} equipment, ${count('magic-item')} magic items.`);
+	console.log(`SRD: ${count('species')} species, ${count('lineage')} lineages, ${count('background')} backgrounds, ${count('feat')} feats, ${count('subclass')} subclasses, ${count('spell')} spells, ${count('class')} classes, ${count('class-feature') + count('subclass-feature')} class features, ${count('class-option')} class options, ${count('equipment')} equipment, ${count('magic-item')} magic items.`);
 
 	if (withSample) {
 		const existing = db.select().from(schema.characters).where(eq(schema.characters.isSample, true)).get();
