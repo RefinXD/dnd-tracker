@@ -3,6 +3,8 @@
 	import { enhance } from '$app/forms';
 	import Mark, { PROFICIENCY, type Proficiency } from '#lib/characters/Mark.svelte';
 	import SettleForm from '#lib/characters/SettleForm.svelte';
+	import SpellLink from '#lib/library/SpellLink.svelte';
+	import SpellPanel from '#lib/library/SpellPanel.svelte';
 	let { data, form } = $props();
 
 	const sign = (n: number) => (n >= 0 ? `+${n}` : `−${-n}`);
@@ -269,6 +271,8 @@
 	{/if}
 {/if}
 
+<SpellPanel />
+
 {#snippet player(label: string)}
 	{#if !data.pending}
 		<label>{label}
@@ -305,15 +309,13 @@
 	{/if}
 {/snippet}
 
-{#snippet spells(all: { id: string; name: string; level: number; note: string; school?: string; concentration: boolean; ritual: boolean; wikidotUrl: string | null }[])}
+{#snippet spells(all: { id: string; name: string; level: number; note: string; school?: string; concentration: boolean; ritual: boolean }[])}
 	{#each byLevel(all) as [lvl, list]}
 		<h3>{ordinal(lvl)}</h3>
 		<ul class="spells">
 			{#each list as sp}
 				<li>
-					<span>
-						<a href={sp.wikidotUrl ?? `/library/${sp.id}`} target={sp.wikidotUrl ? '_blank' : undefined} rel="noreferrer">{sp.name}</a>
-					</span>
+					<SpellLink id={sp.id} name={sp.name} />
 					<span class="mut small">{[sp.school, sp.concentration && 'concentration', sp.ritual && 'ritual', sp.note].filter(Boolean).join(' · ')}</span>
 				</li>
 			{/each}
@@ -378,8 +380,6 @@
 	.options { margin-top: 8px; }
 	.options dd { margin-bottom: 12px; }
 	.spells li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; align-items: baseline; padding: 4px 0; border-bottom: 1px solid var(--line); }
-	.spells a { text-decoration: none; }
-	.spells a:hover { text-decoration: underline; }
 	.slots { display: flex; flex-wrap: wrap; gap: 16px 40px; margin-top: 8px; }
 	.pre { white-space: pre-wrap; }
 	.pre + .pre { margin-top: 16px; }

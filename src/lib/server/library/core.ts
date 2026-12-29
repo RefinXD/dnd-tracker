@@ -4,6 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { ABILITIES, CLASSES, MAGIC_INITIATE, MAGIC_INITIATE_LISTS, SKILLS } from '../../rules/data.ts';
 import type { Ability, Build, Effects, Entry, GrantedSpell, Scores } from '../../rules/types.ts';
 import { FEAT_KINDS, FIELDS, RARITIES, SCHOOLS, type EntryType, type FormValues } from '../../library/fields.ts';
+import { DAMAGE_TYPES, TRAIT_IDS } from '../../library/spells.ts';
 import type { EntryData } from '../db/schema.ts';
 
 export type Status = 'approved' | 'suggested' | 'declined';
@@ -170,6 +171,11 @@ export function parseEntry(type: EntryType, form: FormValues, find: FindEntry, f
 			data.duration = r.text('duration', 'Duration');
 			data.concentration = r.has('concentration');
 			data.ritual = r.has('ritual');
+			const traits = r.subset('traits', "What it's good for", TRAIT_IDS);
+			const types = r.subset('damageTypes', 'Damage types', DAMAGE_TYPES);
+			if (types && !traits?.includes('damage')) r.problems.push('Damage types: tick Damage too, or untick the types.');
+			if (traits) data.traits = TRAIT_IDS.filter((t) => traits.includes(t));
+			if (types) data.damageTypes = DAMAGE_TYPES.filter((t) => types.includes(t));
 		}
 		if (g === 'class') {
 			const cls = r.oneOf('class', 'Class', classIds);
@@ -292,7 +298,7 @@ export function toValues(row: { name: string; source: string; summary: string | 
 	const e = d.effects ?? {};
 	const classes = d.classes ?? [];
 	for (const k of ['name', 'source', 'summary', 'wikidotUrl'] as const) put(k, row[k]);
-	for (const k of ['level', 'parent', 'school', 'castingTime', 'range', 'components', 'duration', 'concentration', 'ritual', 'speed', 'abilityOptions', 'originFeats', 'featKind', 'repeatable', 'category', 'cost', 'weight', 'rarity', 'attunement'] as const) put(k, d[k]);
+	for (const k of ['level', 'parent', 'school', 'castingTime', 'range', 'components', 'duration', 'concentration', 'ritual', 'traits', 'damageTypes', 'speed', 'abilityOptions', 'originFeats', 'featKind', 'repeatable', 'category', 'cost', 'weight', 'rarity', 'attunement'] as const) put(k, d[k]);
 	put('classes', classes.filter((c) => !c.includes(':')));
 	put('subclassLists', classes.filter((c) => c.includes(':')));
 	put('class', classes[0]);

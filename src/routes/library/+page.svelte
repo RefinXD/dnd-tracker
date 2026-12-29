@@ -1,11 +1,13 @@
 <script lang="ts">
+	import SpellLink from '#lib/library/SpellLink.svelte';
+	import SpellPanel from '#lib/library/SpellPanel.svelte';
 	let { data } = $props();
 	const send = (e: Event & { currentTarget: HTMLSelectElement }) => e.currentTarget.form?.requestSubmit();
 </script>
 
 <svelte:head><title>Library · Party ledger</title></svelte:head>
 
-{#snippet filter(name: 'type' | 'class' | 'level' | 'source', label: string, options: { id: string; name: string }[])}
+{#snippet filter(name: 'type' | 'class' | 'level' | 'source' | 'trait' | 'damage', label: string, options: { id: string; name: string }[])}
 	<label>{label}
 		<select {name} value={data.filters[name]} onchange={send}>
 			<option value="">Any</option>
@@ -40,6 +42,8 @@
 	{@render filter('class', 'Class', data.classes)}
 	{@render filter('level', 'Level', data.levels)}
 	{@render filter('source', 'Source', data.sources)}
+	{@render filter('trait', 'Spell good for', data.traits)}
+	{@render filter('damage', 'Damage type', data.damages)}
 	<button>Search</button>
 	{#if data.filtered}<a href="/library">Clear</a>{/if}
 </form>
@@ -50,7 +54,7 @@
 	<ul class="list">
 		{#each data.entries as e (e.id)}
 			<li>
-				<a href="/library/{e.id}"><strong>{e.name}</strong></a>
+				{#if e.type === 'spell'}<strong><SpellLink id={e.id} name={e.name} /></strong>{:else}<a href="/library/{e.id}"><strong>{e.name}</strong></a>{/if}
 				<span class="mut small">{e.source}</span>
 				<span class="mut line">{e.line}</span>
 				{#if e.summary}<span class="line">{e.summary}</span>{/if}
@@ -60,6 +64,8 @@
 {:else}
 	<p class="card">{data.filtered ? 'Nothing matches. Try fewer filters or a shorter search.' : 'The library is empty. Run npm run seed to load the SRD.'}</p>
 {/if}
+
+<SpellPanel />
 
 {#if data.pages > 1}
 	<nav aria-label="Pages">
@@ -77,6 +83,7 @@
 	.filters { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
 	.filters label { flex: 1 1 128px; font-size: var(--small); font-weight: 400; color: var(--mut); }
 	.filters input, .filters select { font-size: 17px; }
+	.filters label:not(.q) { max-width: 200px; }
 	.filters .q { flex: 3 1 240px; }
 	.filters a { line-height: 40px; }
 	[role='status'] { margin: 24px 0 8px; }

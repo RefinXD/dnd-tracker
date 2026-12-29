@@ -2,6 +2,7 @@
 	// A player's form for the open points of their draft. The fields come from openPoints() on the server, which also
 	// checks what is sent back.
 	import { enhance } from '$app/forms';
+	import SpellPicker from './SpellPicker.svelte';
 	import type { Field, Section } from '#lib/server/party/settle.ts';
 
 	interface Result {
@@ -13,11 +14,11 @@
 	const confirm = $derived(result?.confirm ?? 0);
 
 	// svelte-ignore state_referenced_locally (the page makes a new form after each save)
-	let picked = $state(Object.fromEntries(sections.flatMap((s) => s.fields).flatMap((f) => (f.kind === 'checks' ? [[f.name, [...f.picked]]] : []))));
+	let picked = $state(Object.fromEntries(sections.flatMap((s) => s.fields).flatMap((f) => (f.kind === 'checks' ? [[f.name, [...f.picked]]] : f.kind === 'select' && isSpell(f) ? [[f.name, [f.value].filter(Boolean)]] : []))));
 
-	const levelName = (n: number) => (n === 0 ? 'Cantrips' : `Level ${n}`);
-	function levels(f: Extract<Field, { kind: 'checks' }>) {
-		return [...new Set(f.options.map((o) => o.level ?? 0))].map((level) => ({ level, options: f.options.filter((o) => (o.level ?? 0) === level) }));
+	/** One spell from a list, such as the level 1 spell of Magic Initiate. */
+	function isSpell(f: Extract<Field, { kind: 'select' }>): boolean {
+		return f.options.some((o) => o.level !== undefined);
 	}
 </script>
 
@@ -33,7 +34,9 @@
 			<div class="fields">
 				{#each s.fields as f (f.name)}
 					<input type="hidden" name="field" value={f.name} />
-					{#if f.kind === 'select'}
+					{#if f.kind === 'select' && isSpell(f)}
+						<SpellPicker name={f.name} label={f.label} options={f.options} count={1} none={f.none} bind:picked={picked[f.name]} />
+					{:else if f.kind === 'select'}
 						<label>{f.label}
 							<select name={f.name}>
 								<option value="">{f.none}</option>
@@ -43,22 +46,7 @@
 					{:else if f.kind === 'number'}
 						<label class="num">{f.label}<input type="number" name={f.name} value={f.value} min={f.min} max={f.max} required /></label>
 					{:else}
-						{const n = $derived(picked[f.name].length)}
-						<fieldset>
-							<legend>{f.label}: <span aria-live="polite">{n} of {f.count} chosen</span></legend>
-							{#if !f.options.length}<p class="mut small">Nothing to choose from yet.</p>{/if}
-							{#each levels(f) as group (group.level)}
-								{#if levels(f).length > 1}<p class="level">{levelName(group.level)}</p>{/if}
-								<div class="ticks">
-									{#each group.options as o (o.id)}
-										<label class="tick">
-											<input type="checkbox" name={f.name} value={o.id} bind:group={picked[f.name]} disabled={n >= f.count && !picked[f.name].includes(o.id)} />
-											{o.name}
-										</label>
-									{/each}
-								</div>
-							{/each}
-						</fieldset>
+						<SpellPicker name={f.name} label={f.label} options={f.options} count={f.count} bind:picked={picked[f.name]} />
 					{/if}
 				{/each}
 			</div>
@@ -87,12 +75,6 @@
 	form { margin: 16px 0 32px; }
 	.card { gap: 12px; }
 	.fields { grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); }
-	fieldset { grid-column: 1 / -1; margin: 0; border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; }
-	legend { padding: 0 4px; font-weight: 500; }
-	.level { margin: 12px 0 4px; font-size: var(--small); font-weight: 500; color: var(--mut); }
-	.ticks { display: grid; gap: 0 16px; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
-	.tick { display: flex; gap: 8px; align-items: center; min-height: 32px; font-weight: 400; }
-	.tick:has(:disabled) { color: var(--mut); }
 	.confirm { border-color: var(--warn); }
 	.confirm button { justify-self: start; }
 	.acts { display: flex; flex-wrap: wrap; gap: 12px; }

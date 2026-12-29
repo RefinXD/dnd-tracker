@@ -3,6 +3,7 @@ import { and, asc, count, desc, eq, inArray, ne, or, sql, type SQL } from 'drizz
 import { db, schema } from '../db/index.ts';
 import { CLASSES } from '../../rules/data.ts';
 import type { EntryType } from '../../library/fields.ts';
+import type { Trait } from '../../library/spells.ts';
 import { canSee, entryIdsIn, likePattern, newEntryId, type FindEntry, type FindSpell, type ParsedEntry, type Viewer } from './core.ts';
 
 const { entries, users, characters, changeRequests, checklistItems } = schema;
@@ -16,6 +17,8 @@ export interface Filters {
 	classId?: string;
 	level?: number;
 	source?: string;
+	trait?: Trait;
+	damage?: string; // a damage type
 	page: number;
 }
 
@@ -29,6 +32,9 @@ export function searchEntries(campaignId: string, f: Filters) {
 	if (f.type) where.push(eq(entries.type, f.type));
 	if (f.source) where.push(eq(entries.source, f.source));
 	if (f.level !== undefined) where.push(sql`json_extract(${entries.data}, '$.level') = ${f.level}`);
+	const has = (list: string, value: string) => sql`exists (select 1 from json_each(${entries.data}, ${`$.${list}`}) t where t.value = ${value})`;
+	if (f.trait) where.push(has('traits', f.trait));
+	if (f.damage) where.push(has('damageTypes', f.damage));
 	if (f.classId) {
 		// A class that can't cast finds what its subclasses can take: 'fighter' matches 'fighter:eldritch-knight'.
 		// Casters match their own list only, or bards would see every spell the College of Lore can pick up.

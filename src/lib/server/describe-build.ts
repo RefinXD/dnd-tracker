@@ -36,8 +36,7 @@ export function describeBuild(b: Build, sheet: Sheet, { lookup, row }: ReturnTyp
 			note,
 			school: r?.data.school,
 			concentration: !!r?.data.concentration,
-			ritual: !!r?.data.ritual,
-			wikidotUrl: r?.wikidotUrl ?? null
+			ritual: !!r?.data.ritual
 		};
 	};
 	type Spell = ReturnType<typeof spell>;

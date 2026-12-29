@@ -97,6 +97,10 @@ Open the app and sign in with the username and password you gave `create-dm`.
 the raw folder that holds `5e-SRD-Spells.json`. Re-running the seed updates SRD rows and never touches your own entries
 or characters. Use `npm run seed:no-sample` to skip the sample character.
 
+Spells have traits (Damage, Healing, Support, Control, Utility, Summoning) and damage types, which the filters use. They
+are in `scripts/spell-tags.ts`, and the seed writes them for SRD spells. When updating an existing database, run
+`npm run tag-spells` once: it fills in every spell that has none, your own included, and changes nothing else.
+
 ## Sign-in
 
 1. Set `SESSION_SECRET` in `.env` to a long random string. This works anywhere Node is installed, PowerShell included:
