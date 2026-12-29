@@ -2,11 +2,11 @@
 // rules. Pure functions, tested in ./party.test.ts; the database side is in ./store.ts.
 import { checkBuild, computeSheet, problems, toSettle, type Sheet } from '../../rules/index.ts';
 import type { Allowed, Build, Issue, Lookup } from '../../rules/types.ts';
-import { numberPairs } from '../../builder/changes.ts';
-import type { Imported, TheirNumbers } from '../db/schema.ts';
+import { numberPairs, type SheetNumbers } from '../../builder/changes.ts';
+import type { Imported } from '../db/schema.ts';
 
 /** One issue for each number that differs from the sheet a character was imported from. */
-export const compareNumbers = (theirs: TheirNumbers, sheet: Sheet, from: string): Issue[] =>
+export const compareNumbers = (theirs: SheetNumbers, sheet: Sheet, from: string): Issue[] =>
 	numberPairs(theirs, sheet).map((p) => ({ code: 'differs', message: `${p.label}: ${p.theirs} on ${from}, ${p.ours} here.`, path: p.path }));
 
 export interface Review {
