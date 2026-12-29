@@ -2,13 +2,19 @@ import { sql } from 'drizzle-orm';
 import { integer, sqliteTable, text, uniqueIndex, index } from 'drizzle-orm/sqlite-core';
 import type { SheetNumbers } from '../../builder/changes.ts';
 import type { Hideable } from '../../onboarding.ts';
-import type { Build, Entry } from '../../rules/types.ts';
+import type { Build, Entry, Item } from '../../rules/types.ts';
 
 const now = sql`(unixepoch())`;
 const created = () => integer('created_at', { mode: 'timestamp' }).notNull().default(now);
 
 export interface CampaignOptions {
 	multiclassing: boolean;
+}
+
+/** A change of armor class that came from the equipment list, to show on the sheet. */
+export interface AcChange {
+	at: number; // milliseconds, as in Date.now()
+	text: string;
 }
 
 /** What a character was imported from, kept to compare the sheet with. */
@@ -113,7 +119,9 @@ export const characters = sqliteTable('characters', {
 	name: text('name').notNull(),
 	build: text('build', { mode: 'json' }).$type<Build>(), // last approved build; null before level 1 is approved
 	notes: text('notes').notNull().default(''),
-	equipment: text('equipment').notNull().default(''),
+	equipment: text('equipment').notNull().default(''), // money and other notes; before `items` is read, everything
+	items: text('items', { mode: 'json' }).$type<Item[]>(), // null until the text is read, see scripts/read-equipment.ts
+	acChange: text('ac_change', { mode: 'json' }).$type<AcChange>(), // the latest
 	isSample: integer('is_sample', { mode: 'boolean' }).notNull().default(false),
 	updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull().default(now),
 	createdAt: created()

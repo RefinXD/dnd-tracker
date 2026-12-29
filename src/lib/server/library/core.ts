@@ -2,8 +2,9 @@
 // Kept free of SvelteKit and the database so they run under plain `node --test`. Queries are in ./store.ts.
 import { randomBytes } from 'node:crypto';
 import { ABILITIES, CLASSES, MAGIC_INITIATE, MAGIC_INITIATE_LISTS, SKILLS } from '../../rules/data.ts';
-import type { Ability, Build, Effects, Entry, GrantedSpell, Scores } from '../../rules/types.ts';
-import { FEAT_KINDS, FIELDS, OPTION_CLASS, RARITIES, SCHOOLS, SPELL_PICKS, type EntryType, type FormValues } from '../../library/fields.ts';
+import { armorKind } from '../../rules/gear.ts';
+import type { Ability, Armor, ArmorKind, Build, Effects, Entry, GrantedSpell, Item, Scores, Weapon } from '../../rules/types.ts';
+import { ARMOR_KINDS, FEAT_KINDS, FIELDS, MASTERIES, OPTION_CLASS, RARITIES, SCHOOLS, SPELL_PICKS, WEAPON_KINDS, WEAPON_PROPERTIES, type EntryType, type FormValues } from '../../library/fields.ts';
 import { DAMAGE_TYPES, TRAIT_IDS } from '../../library/spells.ts';
 import type { EntryData } from '../db/schema.ts';
 
@@ -35,6 +36,9 @@ export function entryIdsIn(b: Build): Set<string> {
 	const ids = [b.speciesId, b.lineageId, b.backgroundId, ...b.classes.map((c) => c.subclassId), ...b.feats.map((f) => f.featId), ...b.spells.map((s) => s.spellId)];
 	return new Set(ids.filter((id): id is string => !!id));
 }
+
+/** Library entries an equipment list refers to. */
+export const entryIdsInItems = (items: Item[] | null) => new Set((items ?? []).flatMap((i) => [i.entryId, i.actsAs]).filter((id): id is string => !!id));
 
 /** A LIKE pattern that finds the text anywhere; use with ESCAPE '\'. */
 export const likePattern = (q: string) => `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
@@ -133,6 +137,31 @@ export function parseNotes(form: FormValues): { ok: true; value: Pick<ParsedEntr
 	const r = new Reader(form);
 	const value = { summary: r.text('summary', 'Summary', 300) ?? null, wikidotUrl: wikidotUrl(r) };
 	return r.problems.length ? { ok: false, problems: r.problems } : { ok: true, value };
+}
+
+const DEX_CAPS = { light: null, medium: 2, heavy: 0 };
+
+/** What an item is as a weapon, armor or shield. Nothing at all is fine, but half a weapon isn't. */
+function gearFrom(r: Reader): Pick<EntryData, 'weapon' | 'armor' | 'shield'> {
+	const kind = r.oneOf('weaponKind', 'Weapon', Object.keys(WEAPON_KINDS)) as Weapon['kind'] | undefined;
+	const mastery = r.oneOf('mastery', 'Weapon mastery', MASTERIES);
+	const properties = r.subset('weaponProperties', 'Weapon properties', WEAPON_PROPERTIES) ?? [];
+	const ranged = r.has('weaponRanged');
+	const worn = r.oneOf('armorKind', 'Armor', Object.keys(ARMOR_KINDS)) as ArmorKind | undefined;
+	const base = r.int('armorBase', 'Armor class it gives', 1, 30);
+	const strength = r.int('armorStrength', 'Strength it needs', 1, 30);
+
+	if (r.has('weaponKind') && r.has('armorKind')) r.problems.push('Pick either a weapon or armor, not both.');
+	if (r.has('weaponKind') && !r.has('mastery')) r.problems.push('Weapon: pick its mastery.');
+	if (!r.has('weaponKind') && (r.has('mastery') || properties.length || ranged)) r.problems.push('Weapon: say whether it is simple or martial, or clear its mastery and properties.');
+	if (!r.has('armorKind') && (r.has('armorBase') || r.has('armorStrength'))) r.problems.push('Armor: pick light, medium, heavy or shield, or clear its numbers.');
+	if (worn === 'shield' && (r.has('armorBase') || r.has('armorStrength'))) r.problems.push('A shield always gives 2, so leave its numbers empty. A bonus is set on the character who carries it.');
+	if (worn && worn !== 'shield' && !r.has('armorBase')) r.problems.push('Armor: enter its armor class.');
+
+	if (kind && mastery) return { weapon: { kind, ranged, properties: WEAPON_PROPERTIES.filter((p) => properties.includes(p)), mastery } };
+	if (worn === 'shield') return { shield: true };
+	if (worn && base) return { armor: { base, dexCap: DEX_CAPS[worn], ...(strength ? { strength } : {}) } satisfies Armor };
+	return {};
 }
 
 export function parseEntry(type: EntryType, form: FormValues, find: FindEntry, findSpell: FindSpell): ParseResult {
@@ -293,6 +322,10 @@ export function parseEntry(type: EntryType, form: FormValues, find: FindEntry, f
 		}
 		if (g === 'effects') {
 			effects.ac = r.int('ac', 'Armor class', -10, 10) || undefined;
+			effects.acInArmor = r.int('acInArmor', 'Armor class while wearing armor', -10, 10) || undefined;
+			effects.mediumDexCap = r.int('mediumDexCap', 'Dexterity in medium armor', 3, 10);
+			effects.training = r.subset('training', 'Armor training', Object.keys(ARMOR_KINDS)) as ArmorKind[] | undefined;
+			if (r.has('martial')) effects.martial = true;
 			effects.initiative = r.int('initiative', 'Initiative', -10, 10) || undefined;
 			if (r.has('initiativeProficiency')) effects.initiativeProficiency = true;
 			effects.hpPerLevel = r.int('hpPerLevel', 'Hit points per level', -5, 5) || undefined;
@@ -308,6 +341,7 @@ export function parseEntry(type: EntryType, form: FormValues, find: FindEntry, f
 			data.cost = r.text('cost', 'Cost', 40);
 			data.weight = r.text('weight', 'Weight', 40);
 		}
+		if (g === 'gear') Object.assign(data, gearFrom(r));
 		if (g === 'magic') {
 			data.rarity = r.oneOf('rarity', 'Rarity', RARITIES);
 			data.attunement = r.has('attunement');
@@ -337,6 +371,13 @@ export function toValues(row: { name: string; source: string; summary: string | 
 	const classes = d.classes ?? [];
 	for (const k of ['name', 'source', 'summary', 'wikidotUrl'] as const) put(k, row[k]);
 	for (const k of ['level', 'parent', 'school', 'castingTime', 'range', 'components', 'duration', 'concentration', 'ritual', 'traits', 'damageTypes', 'speed', 'abilityOptions', 'originFeats', 'featKind', 'repeatable', 'raises', 'saveFromRaise', 'skillOrExpertise', 'weaponMastery', 'asks', 'group', 'needs', 'reminder', 'category', 'cost', 'weight', 'rarity', 'attunement'] as const) put(k, d[k]);
+	put('weaponKind', d.weapon?.kind);
+	put('weaponRanged', d.weapon?.ranged);
+	put('weaponProperties', d.weapon?.properties);
+	put('mastery', d.weapon?.mastery);
+	put('armorKind', d.shield ? 'shield' : d.armor && armorKind(d.armor));
+	put('armorBase', d.armor?.base);
+	put('armorStrength', d.armor?.strength);
 	put('classes', classes.filter((c) => !c.includes(':')));
 	put('subclassLists', classes.filter((c) => c.includes(':')));
 	put('class', classes[0]);
@@ -357,7 +398,7 @@ export function toValues(row: { name: string; source: string; summary: string | 
 	put('grantedSpells', byLevel.size ? [...byLevel].map(([level, names]) => `${level}: ${names.join(', ')}`).join('\n') : undefined);
 	each('ability', e.abilities);
 	put('caster', e.caster === 'third');
-	for (const k of ['castAbility', 'savant', 'unarmoredAbility', 'ac', 'initiative', 'initiativeProficiency', 'hpPerLevel'] as const) put(k, e[k]);
+	for (const k of ['castAbility', 'savant', 'unarmoredAbility', 'ac', 'acInArmor', 'mediumDexCap', 'training', 'martial', 'initiative', 'initiativeProficiency', 'hpPerLevel'] as const) put(k, e[k]);
 	put('speedBonus', e.speed);
 	each('save', e.saves);
 	each('skill', e.skills);

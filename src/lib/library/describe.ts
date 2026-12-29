@@ -1,8 +1,9 @@
 // An entry's structured fields as short label/value lines, for lists and the entry page.
 import { ABILITIES, ABILITY_NAMES, CLASSES, PICK_GROUPS } from '../rules/data.ts';
+import { armorKind } from '../rules/gear.ts';
 import type { Entry, Scores } from '../rules/types.ts';
 import { traitLine } from './spells.ts';
-import { FEAT_KINDS, TYPE_LABELS, ordinal, signed, skillName, spellLevel, type EntryType } from './fields.ts';
+import { ARMOR_KINDS, FEAT_KINDS, TYPE_LABELS, WEAPON_KINDS, ordinal, signed, skillName, spellLevel, type EntryType } from './fields.ts';
 
 interface Shown {
 	type: EntryType;
@@ -23,6 +24,15 @@ function classList(classes: string[] | undefined, nameOf: NameOf): string {
 			return sub ? `${name} (${nameOf(sub)})` : name;
 		})
 		.join(', ');
+}
+
+/** "Light, armor class 11 + Dexterity", or a shield. */
+function armorLine({ armor, shield }: Shown['data']): string | undefined {
+	if (shield) return 'Shield, armor class +2';
+	if (!armor) return undefined;
+	const { base, dexCap, strength } = armor;
+	const dexterity = dexCap === 0 ? '' : ` + Dexterity${dexCap === null ? '' : ` (at most ${dexCap})`}`;
+	return [skillName(armorKind(armor)), `armor class ${base}${dexterity}`, strength && `needs Strength ${strength}`].filter(Boolean).join(', ');
 }
 
 /** One line under the name in a list: "Spell · 3rd level · Sorcerer, Wizard". */
@@ -52,6 +62,8 @@ export function facts({ type, data: d }: Shown, nameOf: NameOf): [string, string
 	if (d.parent) out.push([type === 'lineage' ? 'Species' : 'Subclass', nameOf(d.parent)]);
 	out.push([type === 'spell' ? 'Who can take it' : 'Class', classList(d.classes, nameOf)]);
 	out.push(['Category', d.category as string], ['Rarity', d.rarity as string], ['Attunement', !!d.attunement && 'Required']);
+	const w = d.weapon;
+	out.push(['Weapon', w && [WEAPON_KINDS[w.kind], w.ranged ? 'ranged' : 'melee', ...w.properties, `mastery ${w.mastery}`].join(', ')], ['Armor', armorLine(d)]);
 	out.push(['Cost', d.cost as string], ['Weight', d.weight as string]);
 
 	const needs = [
@@ -69,6 +81,8 @@ export function facts({ type, data: d }: Shown, nameOf: NameOf): [string, string
 		Object.entries(m ?? {}).filter(([, n]) => n).map(([k, n]) => `${label(k)} ${signed(n!)}`);
 	const bonuses = [
 		e.ac && `AC ${signed(e.ac)}`,
+		e.acInArmor && `AC ${signed(e.acInArmor)} while wearing armor`,
+		e.mediumDexCap && `up to ${e.mediumDexCap} Dexterity in medium armor`,
 		e.initiative && `initiative ${signed(e.initiative)}`,
 		e.hpPerLevel && `hit points ${signed(e.hpPerLevel)} per level`,
 		e.speed && `speed ${signed(e.speed)} ft.`,
@@ -101,7 +115,7 @@ export function facts({ type, data: d }: Shown, nameOf: NameOf): [string, string
 	const byLevel = new Map<number, string[]>();
 	for (const s of d.spells ?? []) byLevel.set(s.level, [...(byLevel.get(s.level) ?? []), nameOf(s.spellId)]);
 	out.push(['Always prepared', [...byLevel].map(([level, names]) => `level ${level}: ${names.join(', ')}`).join('; ')]);
-	const proficiencies = [...(e.saveProficiencies ?? []).map((a) => `${ABILITY_NAMES[a]} saves`), ...(e.skillProficiencies ?? []).map(skillName)];
+	const proficiencies = [...(e.saveProficiencies ?? []).map((a) => `${ABILITY_NAMES[a]} saves`), ...(e.skillProficiencies ?? []).map(skillName), ...(e.training ?? []).map((k) => ARMOR_KINDS[k].toLowerCase()), ...(e.martial ? ['martial weapons'] : [])];
 	out.push(['Speed', d.speed !== undefined && `${d.speed} ft.`]);
 	out.push(['Ability scores', abilityList(e.abilities, signed)]);
 	out.push(['Bonuses', bonuses.filter(Boolean).join(', ')], ['Proficiencies', proficiencies.join(', ')]);

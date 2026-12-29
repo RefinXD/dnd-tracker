@@ -2,8 +2,9 @@
 import { isDeepStrictEqual } from 'node:util';
 import { parseEntry, toValues } from '../src/lib/server/library/core.ts';
 import type { EntryData } from '../src/lib/server/db/schema.ts';
+import type { Effects } from '../src/lib/rules/types.ts';
 
-const FIELDS = ['raises', 'saveFromRaise', 'expertiseChoice', 'skillOrExpertise', 'spellChoice', 'weaponMastery', 'asks'] as const;
+const FIELDS = ['raises', 'saveFromRaise', 'expertiseChoice', 'skillOrExpertise', 'spellChoice', 'weaponMastery', 'asks', 'effects'] as const;
 type Field = (typeof FIELDS)[number];
 
 interface Feat {
@@ -53,6 +54,9 @@ function readDetails(input: unknown): Detail[] {
 	return input;
 }
 
+/** A feat's fields one by one, with each effect as a field of its own: 'effects.training'. */
+const flat = ({ effects, ...rest }: Partial<Pick<EntryData, Field>>): Record<string, unknown> => ({ ...rest, ...Object.fromEntries(Object.entries(effects ?? {}).map(([k, v]) => [`effects.${k}`, v])) });
+
 /** Adds the file's fields to the feats with those names. A field that is already set stays as it is. */
 export function fillFeats(feats: Feat[], input: unknown): Filled {
 	const details = readDetails(input);
@@ -63,12 +67,15 @@ export function fillFeats(feats: Feat[], input: unknown): Filled {
 	const out: Filled = { changes: [], kept: [], leftAlone: 0 };
 	for (const d of details) {
 		const feat = byName.get(d.name.toLowerCase())!;
-		const given = FIELDS.filter((k) => k in d.data);
-		const fresh = given.filter((k) => feat.data[k] === undefined);
-		const kept = given.filter((k) => !fresh.includes(k)).map((k) => (isDeepStrictEqual(feat.data[k], d.data[k]) ? k : `${k} (the file says something else)`));
+		const [has, given] = [flat(feat.data), flat(d.data)];
+		const fresh = Object.keys(given).filter((k) => has[k] === undefined);
+		const kept = Object.keys(given).filter((k) => !fresh.includes(k)).map((k) => (isDeepStrictEqual(has[k], given[k]) ? k : `${k} (the file says something else)`));
 		if (fresh.includes('raises') && feat.data.effects?.abilities) throw stop(`${feat.name}: it has a fixed increase in the library, so it can't have scores to choose from too.`);
+		if (fresh.includes('effects.abilities') && feat.data.raises) throw stop(`${feat.name}: it has scores to choose from in the library, so it can't have a fixed increase too.`);
 		if (kept.length) out.kept.push(`${feat.name}: ${kept.join(', ')}`);
-		if (fresh.length) out.changes.push({ id: feat.id, data: { ...feat.data, ...Object.fromEntries(fresh.map((k) => [k, d.data[k]])) } });
+		const own = Object.fromEntries(fresh.filter((k) => !k.startsWith('effects.')).map((k) => [k, given[k]]));
+		const effects: Effects = { ...d.data.effects, ...feat.data.effects }; // what the feat has goes over what the file says
+		if (fresh.length) out.changes.push({ id: feat.id, data: { ...feat.data, ...own, ...(d.data.effects ? { effects } : {}) } });
 		else out.leftAlone++;
 	}
 	return out;

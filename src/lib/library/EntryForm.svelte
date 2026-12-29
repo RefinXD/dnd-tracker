@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { ABILITIES, ABILITY_NAMES, CLASSES, MAGIC_INITIATE, MAGIC_INITIATE_LISTS, PICK_GROUPS, SKILLS } from '#lib/rules/data.ts';
-	import { FEAT_KINDS, FIELDS, OPTION_CLASS, RARITIES, SCHOOLS, SPELL_PICKS, skillName, spellLevel, type EntryType, type FormValues } from './fields.ts';
+	import { ARMOR_KINDS, FEAT_KINDS, FIELDS, MASTERIES, OPTION_CLASS, RARITIES, SCHOOLS, SPELL_PICKS, WEAPON_KINDS, WEAPON_PROPERTIES, skillName, spellLevel, type EntryType, type FormValues } from './fields.ts';
 
 	import { DAMAGE_TYPES, TRAITS } from './spells.ts';
 
@@ -206,17 +206,42 @@
 				{@render text('cost', 'Cost', '15 gp', 40)}
 				{@render text('weight', 'Weight', '3 lb.', 40)}
 			</div>
+		{:else if g === 'gear'}
+			<details open={['weaponKind', 'mastery', 'weaponRanged', 'weaponProperties'].some(v)}>
+				<summary>It's a weapon</summary>
+				<div class="row">
+					{@render select('weaponKind', 'Kind of weapon', Object.entries(WEAPON_KINDS).map(([id, name]) => ({ id, name })), 'Not a weapon')}
+					{@render select('mastery', 'Mastery', MASTERIES.map((m) => ({ id: m, name: m })))}
+				</div>
+				{@render tick('weaponRanged', 'Ranged weapon')}
+				<fieldset>
+					<legend>Properties</legend>
+					<div class="ticks">{#each WEAPON_PROPERTIES as p (p)}{@render tick('weaponProperties', skillName(p), p)}{/each}</div>
+				</fieldset>
+			</details>
+			<details open={['armorKind', 'armorBase', 'armorStrength'].some(v)}>
+				<summary>It's armor or a shield</summary>
+				<div class="row">
+					{@render select('armorKind', 'Kind of armor', Object.entries(ARMOR_KINDS).map(([id, name]) => ({ id, name: id === 'shield' ? 'Shield' : name })), 'Not armor')}
+					{@render number('armorBase', 'Armor class, without Dexterity', 1, 30)}
+					{@render number('armorStrength', 'Strength it needs, if any', 1, 30)}
+				</div>
+				<p class="mut small">Dexterity is added by itself: all of it in light armor, at most 2 in medium armor, none in heavy armor. A shield gives 2, so leave its numbers empty.</p>
+			</details>
+			{#if type === 'magic-item'}<p class="mut small">Leave these empty if the item can be several kinds of weapon or armor. Then the player says which one theirs is.</p>{/if}
 		{:else if g === 'magic'}
 			{@render select('rarity', 'Rarity', RARITIES.map((r) => ({ id: r, name: r })))}
 			{@render tick('attunement', 'Requires attunement')}
 		{:else if g === 'effects'}
-			<details open={Object.keys(values).some((k) => /^(ac|initiative|initiativeProficiency|hpPerLevel|speedBonus|saveProf|skillProf|save\..*|skill\..*|passive\..*)$/.test(k) && v(k))}>
+			<details open={Object.keys(values).some((k) => /^(ac|acInArmor|mediumDexCap|training|martial|initiative|initiativeProficiency|hpPerLevel|speedBonus|saveProf|skillProf|save\..*|skill\..*|passive\..*)$/.test(k) && v(k))}>
 				<summary>Bonuses on the character sheet</summary>
 				<p class="mut small">
-					{type === 'magic-item' ? "Saved with the item. Sheets don't count magic items yet." : 'Only bonuses that always apply. Put anything conditional in the summary.'}
+					{type === 'magic-item' ? "Saved with the item. Sheets count a magic item's armor class as armor or a shield, but not these bonuses yet." : 'Only bonuses that always apply. Put anything conditional in the summary.'}
 				</p>
 				<div class="nums">
 					{@render number('ac', 'Armor class', -10, 10)}
+					{@render number('acInArmor', 'Armor class, only while wearing armor', -10, 10)}
+					{@render number('mediumDexCap', 'Most Dexterity that counts in medium armor', 3, 10)}
 					{@render number('initiative', 'Initiative', -10, 10)}
 					{@render number('hpPerLevel', 'Hit points per level', -5, 5)}
 					{@render number('speedBonus', 'Speed (feet)', -60, 60)}
@@ -225,6 +250,13 @@
 					{@render number('passive.investigation', 'Passive Investigation', -10, 10)}
 				</div>
 				{@render tick('initiativeProficiency', 'Adds the proficiency bonus to initiative, like Alert')}
+				<fieldset>
+					<legend>Armor training and weapons</legend>
+					<div class="ticks">
+						{#each Object.entries(ARMOR_KINDS) as [id, name] (id)}{@render tick('training', name, id)}{/each}
+						{@render tick('martial', 'All martial weapons')}
+					</div>
+				</fieldset>
 				{@render scores('save', 'Saving throw bonuses', -10, 10)}
 				<fieldset>
 					<legend>Saving throw proficiencies</legend>

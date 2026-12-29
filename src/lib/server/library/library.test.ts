@@ -120,10 +120,10 @@ test('editing without changes keeps an entry the same', () => {
 		['class-option', { group: 'metamagic' }],
 		['feat', { featKind: 'fighting-style', acInArmor: '1', mediumDexCap: '3', training: ['medium', 'shield'], martial: 'on' }],
 		['subclass', { class: 'bard', training: ['medium', 'shield'], martial: 'on' }],
-		['equipment', { category: 'Odd blade', cost: '5 gp', weaponKind: 'martial', weaponRanged: 'on', weaponProperties: ['heavy', 'two-handed'], weaponMastery: 'Slow' }],
+		['equipment', { category: 'Odd blade', cost: '5 gp', weaponKind: 'martial', weaponRanged: 'on', weaponProperties: ['heavy', 'two-handed'], mastery: 'Slow' }],
 		['equipment', { armorKind: 'heavy', armorBase: '16', armorStrength: '13' }],
 		['equipment', { armorKind: 'shield' }],
-		['magic-item', { rarity: 'Rare', weaponKind: 'simple', weaponMastery: 'Topple' }],
+		['magic-item', { rarity: 'Rare', weaponKind: 'simple', mastery: 'Topple' }],
 		['magic-item', { rarity: 'Rare', armorKind: 'light', armorBase: '12' }]
 	];
 	for (const [type, o] of cases) {
@@ -168,13 +168,13 @@ test('saving equipment or a magic item keeps its weapon, armor and shield', () =
 
 test('half a weapon or armor is refused', () => {
 	bad('equipment', { weaponKind: 'martial' }, /Weapon: pick its mastery/);
-	bad('equipment', { weaponMastery: 'Sap' }, /Weapon: say whether it is simple or martial/);
-	bad('equipment', { weaponKind: 'martial', weaponMastery: 'Smash' }, /pick one from the list/);
-	bad('equipment', { weaponKind: 'martial', weaponMastery: 'Sap', weaponProperties: 'pointy' }, /pick from the list/);
+	bad('equipment', { mastery: 'Sap' }, /Weapon: say whether it is simple or martial/);
+	bad('equipment', { weaponKind: 'martial', mastery: 'Smash' }, /pick one from the list/);
+	bad('equipment', { weaponKind: 'martial', mastery: 'Sap', weaponProperties: 'pointy' }, /pick from the list/);
 	bad('equipment', { armorKind: 'light' }, /Armor: enter its armor class/);
 	bad('equipment', { armorBase: '14' }, /Armor: pick light, medium, heavy or shield/);
 	bad('equipment', { armorKind: 'shield', armorBase: '2' }, /A shield always gives 2/);
-	bad('equipment', { weaponKind: 'simple', weaponMastery: 'Sap', armorKind: 'light', armorBase: '11' }, /either a weapon or armor/);
+	bad('equipment', { weaponKind: 'simple', mastery: 'Sap', armorKind: 'light', armorBase: '11' }, /either a weapon or armor/);
 	bad('feat', { training: 'plate' }, /pick from the list/);
 	assert.equal(good('equipment', { category: 'Rope' }).data.weapon, undefined);
 });

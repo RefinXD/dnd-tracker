@@ -6,7 +6,7 @@ import { makeLookup, optionKey } from '../../rules/lookup.ts';
 import type { Build } from '../../rules/types.ts';
 import type { EntryType } from '../../library/fields.ts';
 import type { Trait } from '../../library/spells.ts';
-import { canSee, entryIdsIn, likePattern, newEntryId, type FindEntry, type FindSpell, type ParsedEntry, type Viewer } from './core.ts';
+import { canSee, entryIdsIn, entryIdsInItems, likePattern, newEntryId, type FindEntry, type FindSpell, type ParsedEntry, type Viewer } from './core.ts';
 
 const { entries, users, characters, changeRequests, checklistItems } = schema;
 
@@ -151,9 +151,9 @@ export function usesOf(campaignId: string, id: string): string[] {
 	const option = db.select().from(entries).where(and(eq(entries.campaignId, campaignId), eq(entries.id, id), eq(entries.type, 'class-option'), eq(entries.status, 'approved'))).get();
 	const named = option && makeLookup([{ ...option.data, id, type: option.type, name: option.name }]);
 	const uses = (b: Build) => entryIdsIn(b).has(id) || (!!named && b.options.some((o) => named(optionKey(o.group, o.name))));
-	const party = db.select({ id: characters.id, name: characters.name, build: characters.build }).from(characters).where(eq(characters.campaignId, campaignId)).all();
+	const party = db.select({ id: characters.id, name: characters.name, build: characters.build, items: characters.items }).from(characters).where(eq(characters.campaignId, campaignId)).all();
 	const names = new Map(party.map((c) => [c.id, c.name]));
-	for (const c of party) if (c.build && uses(c.build)) out.add(c.name);
+	for (const c of party) if ((c.build && uses(c.build)) || entryIdsInItems(c.items).has(id)) out.add(c.name);
 	if (party.length) {
 		const ids = party.map((c) => c.id);
 		for (const r of db.select().from(changeRequests).where(and(inArray(changeRequests.characterId, ids), ne(changeRequests.state, 'approved'))).all())
