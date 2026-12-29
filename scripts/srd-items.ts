@@ -1,4 +1,5 @@
-// Reads the numbers behind weapons and armor from the open equipment data.
+// Reads what the rules checker needs from the open equipment data: a weapon's kind, properties and mastery, and an armor's
+// numbers.
 import type { Armor, Weapon } from '../src/lib/rules/types.ts';
 
 type Ref = { index: string; name: string };

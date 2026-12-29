@@ -39,7 +39,7 @@ export type FieldGroup =
 	| 'caster'
 	| 'item' // category, cost, weight
 	| 'magic' // rarity, attunement
-	| 'option'; // class option: its kind, and what it needs
+	| 'option'; // class option: its kind, what it needs, what the DM checks
 
 /** Types that can be added in the app. Classes come only from the seed: their mechanics are code (CLASSES). */
 export const FIELDS: Partial<Record<EntryType, FieldGroup[]>> = {

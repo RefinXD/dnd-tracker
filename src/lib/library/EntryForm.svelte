@@ -252,7 +252,7 @@
 
 <style>
 	form, details[open] { display: grid; gap: 16px; }
-	/* Current browsers put a fold-out's contents in a box of their own. On its own line: older ones would drop the rule above. */
+	/* Current browsers put a fold-out's contents in a box of their own. A separate rule, since older ones would drop a shared one. */
 	details[open]::details-content { display: grid; gap: 16px; }
 	.row { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); }
 	.nums { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }

@@ -34,7 +34,7 @@ function problemsIn(data: Record<string, unknown>): string[] {
 	return lost.length ? [`${lost.join(', ')} isn't written the way the library stores it.`] : [];
 }
 
-/** Checks the whole file, so that a typing mistake can't end up in the library. */
+/** Checks every feat's fields before any are used, so one run lists all the mistakes in them. */
 function readDetails(input: unknown): Detail[] {
 	if (!Array.isArray(input)) throw stop('The file has to be a list of feats, each with a name and data.');
 	const problems: string[] = [];

@@ -1,5 +1,6 @@
 // What the open 2024 data doesn't say in a form the rules checker can use, taken from the text of the SRD 5.2.1:
-// the spells each subclass always has prepared, the numbers behind a few traits, and the Eldritch Invocations and Metamagic.
+// the spells each subclass always has prepared, the numbers and choices behind a few traits and feats, and the Eldritch
+// Invocations and Metamagic.
 import { OPTION_CLASS } from '../src/lib/library/fields.ts';
 import type { EntryData } from '../src/lib/server/db/schema.ts';
 import type { Entry, GrantedSpell } from '../src/lib/rules/types.ts';
