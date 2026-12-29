@@ -1,6 +1,6 @@
 // The rules checker (2024 rules). Returns everything it finds: broken rules, and choices nobody has made yet
 // (`missing`). An empty list means the build is legal and complete.
-import { casterOf, entriesOf, finalScores, maxSpellLevel, proficiencyBonus, skillProficiencies, skillsBeforeFeatPicks, totalLevel } from './calc.ts';
+import { casterOf, entriesOf, finalScores, maxSpellLevel, proficiencyBonus, skillProficiencies, skillsExceptFeatSkill, totalLevel } from './calc.ts';
 import { ABILITIES, ABILITY_NAMES, ASI_FEAT, CLASSES, FIXED_OPTIONS, MAGIC_INITIATE, MAGIC_INITIATE_LISTS, PICK_GROUPS, POINT_BUY_COST, SKILLS, STANDARD_ARRAY, SUBCLASS_LEVEL, canMaster } from './data.ts';
 import { optionKey } from './lookup.ts';
 import type { Ability, Build, Entry, FeatPick, Issue, Lookup, Scores } from './types.ts';
@@ -299,7 +299,7 @@ export function checkBuild(b: Build, lookup: Lookup, opts: CheckOptions = DEFAUL
 		}
 	}
 
-	/** The other choices inside a feat: a skill, spells, a weapon mastery, or something that's only written down. */
+	/** A feat's own choices. Magic Initiate's spells and picks that go in `skills` and `expertise` are checked with those. */
 	function checkFeatChoices(feat: Entry, f: FeatPick, path: string) {
 		const skills = feat.skillOrExpertise ?? [];
 		if (f.skill && !skills.includes(f.skill)) add('feat-skill', skills.length ? `${feat.name} gives ${orList(skills.map(skillName))}, not ${skillName(f.skill)}.` : `${feat.name} has no skill to choose.`, path);
@@ -352,7 +352,7 @@ export function checkBuild(b: Build, lookup: Lookup, opts: CheckOptions = DEFAUL
 		const known = skillProficiencies(b, lookup);
 		const skills = skillPicks(b, lookup);
 		for (const s of skills.unplaced) add('skill-source', `${skillName(s)}: no class, background or feature has a pick left that allows it.`, `skills.${s}`);
-		for (const m of openMessages(skills.open, 'skill', skillsBeforeFeatPicks(b, lookup))) missing('skill-missing', m, 'skills');
+		for (const m of openMessages(skills.open, 'skill', skillsExceptFeatSkill(b, lookup))) missing('skill-missing', m, 'skills');
 
 		for (const s of b.expertise) if (!known.has(s)) add('expertise-without-proficiency', `Expertise in ${skillName(s)} needs proficiency in it first.`, `expertise.${s}`);
 		const expert = assign([...new Set(b.expertise)], [

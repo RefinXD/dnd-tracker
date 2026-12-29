@@ -14,17 +14,16 @@ export function entriesOf(b: Build, lookup: Lookup): Entry[] {
 
 export const entryEffects = (b: Build, lookup: Lookup): Effects[] => entriesOf(b, lookup).flatMap((e) => e.effects ?? []);
 
-/** Skills the player chose plus those an entry grants, without the ones picked inside a feat. */
-export const skillsBeforeFeatPicks = (b: Build, lookup: Lookup): Set<string> =>
+/** Skills the player chose plus those an entry grants. Only a `skillOrExpertise` pick is left out: it depends on these. */
+export const skillsExceptFeatSkill = (b: Build, lookup: Lookup): Set<string> =>
 	new Set([...b.skills, ...entryEffects(b, lookup).flatMap((e) => e.skillProficiencies ?? [])]);
 
-/** Every skill the character is proficient in. */
 export const skillProficiencies = (b: Build, lookup: Lookup): Set<string> =>
-	new Set([...skillsBeforeFeatPicks(b, lookup), ...b.feats.flatMap((f) => f.skill ?? [])]);
+	new Set([...skillsExceptFeatSkill(b, lookup), ...b.feats.flatMap((f) => f.skill ?? [])]);
 
 /** Skills with expertise: chosen, or picked inside a feat when something else already gives the proficiency. */
 export function expertSkills(b: Build, lookup: Lookup): Set<string> {
-	const known = skillsBeforeFeatPicks(b, lookup);
+	const known = skillsExceptFeatSkill(b, lookup);
 	const expert = new Set(b.expertise);
 	for (const { skill } of b.feats) {
 		if (!skill) continue;
