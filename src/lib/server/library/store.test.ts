@@ -36,8 +36,9 @@ test('a class option is in use when a build has its name in its group', () => {
 	character('a', 'Ash', knows('moon pact'));
 	character('b', 'Birch', knows('Moon Pact', 'metamagic'));
 	character('c', 'Cedar', knows('Sun Pact'));
-	assert.deepEqual(usesOf(C, 'hb-moon-pact'), ['Ash']);
-	assert.deepEqual(removeEntry(C, 'hb-moon-pact'), { ok: false, uses: ['Ash'] });
+	character('d', 'Dogwood', knows('Moon Pact (Half Moon)'));
+	assert.deepEqual(usesOf(C, 'hb-moon-pact'), ['Ash', 'Dogwood']);
+	assert.deepEqual(removeEntry(C, 'hb-moon-pact'), { ok: false, uses: ['Ash', 'Dogwood'] });
 });
 
 test('a suggestion with the name of an option someone has is not in use', () => {
