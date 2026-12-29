@@ -2,9 +2,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { checkBuild, computeSheet, grantedSpells, problems, toSettle } from './index.ts';
-import type { Build, Entry, FeatPick, Issue, Scores, SpellPick } from './types.ts';
+import type { Ability, Build, Entry, FeatPick, Issue, Scores, SpellPick } from './types.ts';
 
 const spell = (id: string, level: number, ...classes: string[]): Entry => ({ id, type: 'spell', name: id, level, classes });
+const general = (id: string, name: string, more: Partial<Entry> = {}): Entry => ({ id, type: 'feat', name, featKind: 'general', ...more });
+const ALL: Ability[] = ['str', 'dex', 'con', 'int', 'wis', 'cha'];
 
 const entries: Entry[] = [
 	{ id: 'orc', type: 'species', name: 'Orc', speed: 30 },
@@ -24,12 +26,24 @@ const entries: Entry[] = [
 	{ id: 'magic-initiate', type: 'feat', name: 'Magic Initiate', featKind: 'origin', repeatable: true },
 	{ id: 'skilled', type: 'feat', name: 'Skilled', featKind: 'origin', repeatable: true, skillChoice: { count: 3, orTool: true } },
 	{ id: 'ability-score-improvement', type: 'feat', name: 'Ability Score Improvement', featKind: 'general', repeatable: true, prereq: { minLevel: 4 } },
-	{ id: 'grappler', type: 'feat', name: 'Grappler', featKind: 'general', prereq: { minLevel: 4, anyAbility: { str: 13, dex: 13 } } },
+	general('grappler', 'Grappler', { raises: ['str', 'dex'], prereq: { minLevel: 4, anyAbility: { str: 13, dex: 13 } } }),
+	general('resilient', 'Resilient', { raises: ALL, saveFromRaise: true }),
+	general('skill-expert', 'Skill Expert', { raises: ALL, skillChoice: { count: 1 }, expertiseChoice: { count: 1 } }),
+	general('keen-mind', 'Keen Mind', { effects: { abilities: { int: 1 } }, skillOrExpertise: ['arcana', 'history', 'nature'] }),
+	general('fey-touched', 'Fey Touched', { raises: ['int', 'wis', 'cha'], spellChoice: { count: 1, level: 1, schools: ['Divination', 'Enchantment'] } }),
+	general('ritual-caster', 'Ritual Caster', { spellChoice: { count: 'proficiency', level: 1, ritual: true } }),
+	general('weapon-master', 'Weapon Master', { raises: ['str', 'dex'], weaponMastery: true }),
+	general('elemental-adept', 'Elemental Adept', { raises: ['int', 'wis', 'cha'], asks: 'Damage type' }),
+	general('unknown', 'Unknown'),
 	{ id: 'defense', type: 'feat', name: 'Defense', featKind: 'fighting-style' },
 	{ id: 'boon', type: 'feat', name: 'Boon of Fate', featKind: 'epic-boon', prereq: { minLevel: 19 } },
 	...['c1', 'c2', 'c3', 'c4', 'c5', 'c6'].map((id) => spell(id, 0, 'wizard', 'sorcerer', 'bard', 'druid', 'warlock')),
 	...Array.from({ length: 12 }, (_, i) => spell(`w${i + 1}`, 1, 'wizard', 'sorcerer', 'bard', 'druid', 'warlock')),
 	spell('w2a', 2, 'wizard', 'sorcerer'),
+	{ ...spell('charm', 1, 'bard'), school: 'Enchantment' },
+	{ ...spell('hold', 2, 'bard'), school: 'Enchantment' },
+	{ ...spell('bolt', 1, 'bard'), school: 'Evocation' },
+	...['rite1', 'rite2', 'rite3'].map((id) => ({ ...spell(id, 1, 'cleric'), school: 'Divination', ritual: true })),
 	spell('fireball', 3, 'wizard', 'sorcerer'),
 	spell('p1', 1, 'paladin'), spell('p2', 2, 'paladin'), spell('p3', 1, 'paladin'), spell('p4', 1, 'paladin'), spell('p5', 1, 'paladin'), spell('p6', 1, 'paladin')
 ];
@@ -109,7 +123,7 @@ test('an older background: bonuses go anywhere, and the player picks an origin f
 	const b = wizard({ backgroundId: 'old-soldier', backgroundBonuses: { str: 2, cha: 1 }, feats, spells: wizard().spells.filter((p) => p.classId), skills: ['arcana', 'history'] });
 	assert.deepEqual(check(b), []);
 	assert.deepEqual(codes(toSettle(check({ ...b, feats: [] }))), ['origin-feat']);
-	assert.deepEqual(codes(check({ ...b, feats: [{ featId: 'grappler', from: 'background' }] })), ['feat-kind', 'feat-prereq']);
+	assert.deepEqual(codes(check({ ...b, feats: [{ featId: 'grappler', from: 'background', asi: { dex: 1 } }] })), ['feat-kind', 'feat-prereq']);
 });
 
 test('scores that already include the bonuses keep their values, and are listed to settle', () => {
@@ -167,20 +181,123 @@ test('every class picks its subclass at level 3', () => {
 	assert.equal(toSettle(check(wizard({ classes: [{ classId: 'wizard', level: 3 }] }))).some((i) => i.code === 'subclass-missing'), true);
 });
 
+const at4 = (featId: string, asi?: Partial<Scores>, more: Partial<FeatPick> = {}): FeatPick => ({ featId, from: 'level', classId: 'wizard', classLevel: 4, asi, ...more });
+const wizard4 = (feats: FeatPick[], over: Partial<Build> = {}) => wizard({ classes: [{ classId: 'wizard', level: 4, subclassId: 'evoker' }], feats: [...wizard().feats, ...feats], ...over });
+const w4 = (feats: FeatPick[]) => codes(check(wizard4(feats))).filter((c) => /asi|feat|choice/.test(c));
+
 test('a feat at each ability score level', () => {
-	const w4 = (feats: FeatPick[]) => codes(check(wizard({ classes: [{ classId: 'wizard', level: 4, subclassId: 'evoker' }], feats: [...wizard().feats, ...feats] }))).filter((c) => /asi|feat|choice/.test(c));
-	const at4 = (featId: string, asi?: Partial<Scores>): FeatPick => ({ featId, from: 'level', classId: 'wizard', classLevel: 4, asi });
 	assert.deepEqual(w4([]), ['asi-missing']);
 	assert.deepEqual(w4([at4('ability-score-improvement', { int: 2 })]), []);
 	assert.deepEqual(w4([at4('ability-score-improvement', { int: 1, con: 1 })]), []);
 	assert.deepEqual(w4([at4('ability-score-improvement', { int: 3 })]), ['asi-shape']);
-	assert.deepEqual(w4([at4('ability-score-improvement')]), ['asi-shape']);
+	assert.deepEqual(w4([at4('ability-score-improvement')]), ['feat-asi']);
 	assert.deepEqual(w4([at4('grappler', { dex: 1 })]), []);
 	assert.deepEqual(w4([at4('grappler', { dex: 2 })]), ['half-feat']);
 	assert.deepEqual(w4([at4('boon', { int: 1 })]), ['feat-prereq']);
 	assert.deepEqual(w4([at4('alert')]), []);
 	assert.deepEqual(w4([at4('alert', { int: 1 })]), ['half-feat']);
 	assert.deepEqual(w4([{ ...at4('ability-score-improvement', { int: 2 }), classLevel: 3 }]), ['asi-missing', 'choice-level']);
+});
+
+/** The issues of one level 4 feat, by what they mean for the player. */
+function featIssues(f: FeatPick, ...spellIds: string[]) {
+	const spells = [...wizard().spells, ...spellIds.map((spellId) => ({ spellId, grantedBy: f.featId, prepared: true }))];
+	const found = check(wizard4([f], { spells })).filter((i) => i.path === `feats.${f.featId}`);
+	return { broken: codes(problems(found)), open: codes(toSettle(found)), reminders: codes(found.filter((i) => i.severity === 'warning')) };
+}
+const fine = { broken: [], open: [], reminders: [] };
+
+test('a feat raises only the scores it says', () => {
+	assert.deepEqual(featIssues(at4('grappler', { str: 1 })), fine);
+	assert.deepEqual(featIssues(at4('grappler')), { ...fine, open: ['feat-asi'] });
+	assert.deepEqual(featIssues(at4('grappler', { int: 1 })), { ...fine, broken: ['feat-asi-score'] });
+	assert.deepEqual(featIssues(at4('grappler', { dex: 2 })), { ...fine, broken: ['half-feat'] });
+	assert.deepEqual(featIssues(at4('grappler', { str: 1, dex: 1 })), { ...fine, broken: ['half-feat'] });
+	assert.deepEqual(featIssues(at4('ability-score-improvement')), { ...fine, open: ['feat-asi'] });
+});
+
+test('a feat with a fixed increase offers no second one', () => {
+	assert.deepEqual(featIssues(at4('keen-mind', undefined, { skill: 'arcana' })), fine);
+	assert.deepEqual(featIssues(at4('keen-mind', { int: 1 }, { skill: 'arcana' })), { ...fine, broken: ['half-feat'] });
+});
+
+test('a general feat whose scores nobody recorded accepts any score, with a reminder', () => {
+	assert.deepEqual(featIssues(at4('unknown', { str: 1 })), { ...fine, reminders: ['feat-raises-unknown'] });
+	assert.deepEqual(featIssues(at4('unknown')), { ...fine, open: ['feat-asi'] });
+	assert.deepEqual(featIssues(at4('unknown', { str: 2 })), { ...fine, broken: ['half-feat'] });
+});
+
+test('an epic boon raises any score', () => {
+	const boon = (asi?: Partial<Scores>) =>
+		check(wizard({ classes: [{ classId: 'wizard', level: 19, subclassId: 'evoker' }], feats: [...wizard().feats, { featId: 'boon', from: 'level', classId: 'wizard', classLevel: 19, asi }] })).filter((i) => i.path === 'feats.boon');
+	assert.deepEqual(boon({ cha: 1 }), []);
+	assert.deepEqual([codes(boon()), codes(toSettle(boon()))], [['feat-asi'], ['feat-asi']]);
+});
+
+test('a feat that gives a skill from a list needs one of those', () => {
+	assert.deepEqual(featIssues(at4('keen-mind')), { ...fine, open: ['feat-skill'] });
+	assert.deepEqual(featIssues(at4('keen-mind', undefined, { skill: 'stealth' })), { ...fine, broken: ['feat-skill'] });
+	assert.deepEqual(featIssues(at4('grappler', { dex: 1 }, { skill: 'stealth' })), { ...fine, broken: ['feat-skill'] });
+});
+
+test('a feat that gives spells: the right number, level, school and ritual', () => {
+	const fey = at4('fey-touched', { int: 1 });
+	assert.deepEqual(featIssues(fey, 'charm'), fine);
+	assert.deepEqual(featIssues(fey), { ...fine, open: ['feat-spells'] });
+	assert.deepEqual(featIssues(fey, 'bolt'), { ...fine, broken: ['feat-spells'] });
+	assert.deepEqual(featIssues(fey, 'hold'), { ...fine, broken: ['feat-spells'] });
+	assert.deepEqual(featIssues(fey, 'charm', 'rite1'), { ...fine, broken: ['feat-spells'] });
+	const ritual = (...ids: string[]) => {
+		const { broken, open } = featIssues(at4('ritual-caster', { int: 1 }), ...ids);
+		return { broken, open };
+	};
+	assert.deepEqual(ritual('rite1', 'rite2'), { broken: [], open: [] }); // the proficiency bonus is 2
+	assert.deepEqual(ritual('rite1'), { broken: [], open: ['feat-spells'] });
+	assert.deepEqual(ritual('rite1', 'charm'), { broken: ['feat-spells'], open: [] });
+	assert.deepEqual(ritual('rite1', 'rite2', 'rite3'), { broken: ['feat-spells'], open: [] });
+});
+
+test('a feat can ask for a weapon mastery, or for something the app only writes down', () => {
+	assert.deepEqual(featIssues(at4('weapon-master', { str: 1 })), { ...fine, open: ['feat-mastery'] });
+	assert.deepEqual(featIssues(at4('weapon-master', { str: 1 }, { mastery: 'Longsword' })).open, []);
+	assert.deepEqual(featIssues(at4('grappler', { str: 1 }, { mastery: 'Longsword' })), { ...fine, broken: ['feat-mastery'] });
+	assert.deepEqual(featIssues(at4('elemental-adept', { int: 1 })), { ...fine, open: ['feat-detail'] });
+	assert.deepEqual(featIssues(at4('elemental-adept', { int: 1 }, { detail: 'Fire' })), fine);
+});
+
+test('Skill Expert gives a skill, and expertise in any skill the character has', () => {
+	const expert = (skills: string[], expertise: string[]) => check(wizard4([at4('skill-expert', { dex: 1 })], { skills, expertise })).filter((i) => /skill|expertise/.test(i.code));
+	assert.deepEqual(expert(['investigation', 'insight', 'stealth'], ['arcana', 'stealth']), []);
+	const open = expert(['investigation', 'insight', 'stealth'], ['arcana']);
+	assert.deepEqual([codes(toSettle(open)), problems(open)], [['expertise-missing'], []]);
+	assert.deepEqual(codes(problems(expert(['investigation', 'insight', 'stealth'], ['arcana', 'stealth', 'insight']))), ['expertise-source']);
+});
+
+test('Resilient makes its raised score a proficient saving throw', () => {
+	const saves = (f: FeatPick) => computeSheet(wizard4([f]), lookup).saves;
+	assert.deepEqual(saves(at4('resilient', { con: 1 })).con, { bonus: 3 + 2, proficient: true }); // Constitution 16
+	assert.equal(saves(at4('resilient', { con: 1 })).str.proficient, false);
+	assert.equal(saves(at4('unknown', { con: 1 })).con.proficient, false);
+});
+
+test("a feat's skill is proficiency, or expertise when the character already has it", () => {
+	const mind = (skill: string, over: Partial<Build> = {}) => computeSheet(wizard4([at4('keen-mind', undefined, { skill })], { expertise: [], ...over }), lookup).skills[skill];
+	assert.deepEqual([mind('arcana').proficient, mind('arcana').expertise], [true, true]); // from the background
+	assert.deepEqual([mind('nature').proficient, mind('nature').expertise], [true, false]);
+	assert.deepEqual([mind('nature').bonus, mind('arcana').bonus], [4 + 2, 4 + 4]); // Intelligence 18
+	assert.equal(mind('nature', { skills: ['nature', 'insight'] }).expertise, true); // from the class
+	const twice = computeSheet(wizard4([at4('keen-mind', undefined, { skill: 'nature' }), at4('unknown', undefined, { skill: 'nature' })]), lookup);
+	assert.equal(twice.skills.nature.expertise, true); // one feat gives the skill, the other expertise in it
+});
+
+test("a feat's skill leaves the class and background picks alone", () => {
+	const skills = (own: string[], skill: string) => check(wizard4([at4('keen-mind', undefined, { skill })], { skills: own })).filter((i) => /skill|expertise/.test(i.code));
+	assert.deepEqual(skills(['investigation', 'insight'], 'nature'), []);
+	assert.deepEqual(skills(['nature', 'insight'], 'nature'), []);
+	assert.deepEqual(skills(['investigation', 'insight'], 'arcana'), []);
+	const open = skills(['insight'], 'nature');
+	assert.deepEqual(codes(toSettle(open)), ['skill-missing']);
+	assert.match(open[0].message, /Nature/); // still a legal class pick: the feat then gives expertise in it
 });
 
 test('scores stop at 20, and an epic boon can go past it', () => {
@@ -332,8 +449,8 @@ test('a problem the DM allowed stops counting, until it changes', () => {
 });
 
 test('proficiency prerequisites are warnings, not problems', () => {
-	const extra: Entry = { id: 'ham', type: 'feat', name: 'Heavy Armor Master', featKind: 'general', prereq: { proficiency: 'heavy armor' } };
-	const b = wizard({ classes: [{ classId: 'wizard', level: 4, subclassId: 'evoker' }], feats: [...wizard().feats, { featId: 'ham', from: 'level', classId: 'wizard', classLevel: 4 }] });
+	const extra: Entry = { id: 'ham', type: 'feat', name: 'Heavy Armor Master', featKind: 'general', raises: ['str', 'con'], prereq: { proficiency: 'heavy armor' } };
+	const b = wizard({ classes: [{ classId: 'wizard', level: 4, subclassId: 'evoker' }], feats: [...wizard().feats, { featId: 'ham', from: 'level', classId: 'wizard', classLevel: 4, asi: { con: 1 } }] });
 	const issues = checkBuild(b, (id) => (id === 'ham' ? extra : lookup(id))).filter((i) => i.code.startsWith('feat'));
 	assert.deepEqual(codes(issues), ['feat-prereq-confirm']);
 	assert.deepEqual(problems(issues), []);
