@@ -193,6 +193,7 @@ export interface Issue {
 	code: string;
 	message: string;
 	path?: string;
+	pick?: string; // the pick it is about: its list and place in the build, such as 'feats.2'
 	severity?: 'error' | 'warning';
 	missing?: boolean; // a choice nobody has made yet, rather than a broken rule
 	allowed?: string; // why the DM accepted it
