@@ -1,6 +1,6 @@
 // What a player can pick, and the names it goes by. Kept free of the server and the database, so a page can use it too.
 // Tested in ./options.test.ts.
-import { ABILITIES, ABILITY_NAMES, CLASSES, MAGIC_INITIATE, MAGIC_INITIATE_LISTS, bonusSplits, makeLookup, methodProblems } from '../rules/index.ts';
+import { ABILITIES, ABILITY_NAMES, CLASSES, FIXED_OPTIONS, MAGIC_INITIATE, MAGIC_INITIATE_LISTS, PICK_GROUPS, bonusSplits, makeLookup, methodProblems } from '../rules/index.ts';
 import type { Armor, Build, Entry, FeatPick, Lookup, Scores, SpellPick } from '../rules/types.ts';
 import { signed } from '../library/fields.ts';
 import type { SpellTags } from '../library/spells.ts';
@@ -26,6 +26,11 @@ export const option = (e: Entry): Option => ({
 	name: e.name,
 	...(e.type === 'spell' ? { level: e.level ?? 0, ...(e.traits && { traits: e.traits }), ...(e.damageTypes && { damageTypes: e.damageTypes }) } : {})
 });
+
+export const METHODS: Record<Build['abilityMethod'], string> = { 'point-buy': 'Point buy', 'standard-array': 'Standard array', rolled: 'Rolled', manual: 'Entered by hand' };
+
+/** "weapon masteries", or "Primal Order", which a character has only one of. */
+export const groupName = (group: string) => PICK_GROUPS[group]?.[group in FIXED_OPTIONS ? 0 : 1] ?? group;
 
 // ---- Background bonuses, written as 'con:1,wis:2'
 

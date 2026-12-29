@@ -1,9 +1,9 @@
 // Comparing two builds or two sheets. Kept free of the server and the database, so a page can use it too.
-// Tested in ../server/party/settle.test.ts and party.test.ts.
+// Tested in ./builder.test.ts, ../server/party/settle.test.ts and party.test.ts.
 import { ABILITIES, ABILITY_NAMES, CLASSES, MAGIC_INITIATE, computeSheet, type Sheet } from '../rules/index.ts';
-import type { Build, Lookup, Scores, SpellPick } from '../rules/types.ts';
+import type { Build, FeatPick, Lookup, Scores, SpellPick } from '../rules/types.ts';
 import { signed, skillName } from '../library/fields.ts';
-import { classSpells, featId, featName, minus, splitName } from './options.ts';
+import { METHODS, armorValue, classSpells, featId, featName, groupName, minus, splitName } from './options.ts';
 
 /** The numbers a sheet shows; any it doesn't show are left out. */
 export interface SheetNumbers extends Partial<Pick<Sheet, 'scores' | 'hp' | 'ac' | 'initiative' | 'speed' | 'proficiency'>> {
@@ -76,9 +76,9 @@ export interface Change {
 /** What is different between two builds, in words: the choices, and the numbers that follow from them. */
 export function buildChanges(before: Build, after: Build, lookup: Lookup): { choices: Change[]; numbers: Change[] } {
 	const [x, y] = [choicesOf(before, before, lookup), choicesOf(after, before, lookup)];
-	const choices = [...new Set([...x.keys(), ...y.keys()])].flatMap((label) => {
+	const choices = [...new Set([...y.keys(), ...x.keys()])].flatMap((label) => {
 		const [old, now] = [x.get(label) ?? [], y.get(label) ?? []];
-		const [gone, fresh] = [old.filter((v) => !now.includes(v)), now.filter((v) => !old.includes(v))];
+		const [gone, fresh] = [without(old, now), without(now, old)];
 		return gone.length || fresh.length ? [{ label, before: gone.join(', '), after: fresh.join(', ') }] : [];
 	});
 	const [was, is] = [computeSheet(before, lookup), computeSheet(after, lookup)];
@@ -87,25 +87,56 @@ export function buildChanges(before: Build, after: Build, lookup: Lookup): { cho
 	return { choices, numbers: [...numbers, ...fresh] };
 }
 
+/** What is left of a list after taking out another. Something picked twice counts twice. */
+function without(list: string[], taken: string[]): string[] {
+	const left = [...taken];
+	return list.filter((v) => {
+		const at = left.indexOf(v);
+		if (at >= 0) left.splice(at, 1);
+		return at < 0;
+	});
+}
+
+/** "War Caster (+1 Wisdom)": a feat with the choices inside it, apart from its spells. */
+function featChoice(f: FeatPick, lookup: Lookup): string {
+	const inside = [splitName(f.asi ?? {}), f.skill && skillName(f.skill), f.mastery, f.detail && `${lookup(f.featId)?.asks ?? 'Choice'}: ${f.detail}`].filter(Boolean);
+	return `${featName(featId(f), lookup)}${inside.length ? ` (${inside.join(', ')})` : ''}`;
+}
+
 function choicesOf(b: Build, imported: Build, lookup: Lookup): Map<string, string[]> {
 	const out = new Map<string, string[]>();
 	const put = (label: string, ...values: string[]) => out.set(label, [...(out.get(label) ?? []), ...values.filter(Boolean)]);
 	const spell = (p: SpellPick) => lookup(p.spellId)?.name ?? p.spellId;
 
+	const nameOf = (id?: string) => (id ? (lookup(id)?.name ?? id) : '');
+	const className = (id: string) => CLASSES[id]?.name ?? id;
+
+	put('Species', nameOf(b.speciesId));
+	put('Lineage', nameOf(b.lineageId));
+	put('Background', nameOf(b.backgroundId));
 	put('Background bonuses', splitName(b.backgroundBonuses));
+	put('Score method', METHODS[b.abilityMethod]);
 	// Starting scores follow from the split when the import had them included, so they show only when they were changed.
 	const start = imported.bonusesIncluded ? minus(imported.baseScores, b.backgroundBonuses) : imported.baseScores;
 	for (const a of ABILITIES) if (b.baseScores[a] !== start[a]) put('Starting scores', `${ABILITY_NAMES[a]} ${b.baseScores[a]} instead of ${start[a]}`);
-	put('Origin feats', ...b.feats.filter((f) => f.from === 'background' || f.from === 'species').map((f) => featName(featId(f), lookup)));
-	for (const c of b.classes) put(`${CLASSES[c.classId]?.name ?? c.classId} subclass`, c.subclassId ? (lookup(c.subclassId)?.name ?? c.subclassId) : '');
+	put('Classes', ...b.classes.map((c) => `${className(c.classId)} ${c.level}`));
+	put('Hit point method', b.hpMethod === 'rolled' ? 'Rolled' : 'Average');
+	if (b.hpMethod === 'rolled') put('Hit point rolls', ...b.classes.flatMap((c) => (c.hpRolls ?? []).slice(0, c.level).flatMap((roll, i) => (roll ? [`${className(c.classId)} ${i + 1}: ${roll}`] : []))));
+	put('Origin feats', ...b.feats.filter((f) => f.from === 'background' || f.from === 'species').map((f) => featChoice(f, lookup)));
+	for (const c of b.classes) put(`${className(c.classId)} subclass`, nameOf(c.subclassId));
+	for (const f of b.feats.filter((x) => x.from === 'level').sort((x, y) => (x.classLevel ?? 0) - (y.classLevel ?? 0))) put(`${className(f.classId ?? '')} ${f.classLevel} feat`, featChoice(f, lookup));
+	for (const f of b.feats) if (f.from === 'fighting-style') put(`${className(f.classId ?? '')} Fighting Style`, featChoice(f, lookup));
 	put('Skills', ...b.skills.map(skillName));
-	for (const { classId } of b.classes) {
+	put('Expertise', ...b.expertise.map(skillName));
+	for (const o of b.options) put(`${className(o.classId)} ${groupName(o.group)}`, o.name);
+	for (const classId of new Set([...b.classes.map((c) => c.classId), ...b.spells.flatMap((p) => p.classId ?? [])])) {
 		const { cantrips, levelled } = classSpells(b, classId, lookup);
-		const name = CLASSES[classId]?.name ?? classId;
-		put(`${name} cantrips`, ...cantrips.map(spell));
+		put(`${className(classId)} cantrips`, ...cantrips.map(spell));
 		if (classId === 'wizard') put('Spellbook', ...levelled.map(spell));
-		put(`${name} prepared spells`, ...levelled.filter((p) => p.prepared).map(spell));
+		put(`${className(classId)} prepared spells`, ...(classId === 'wizard' ? levelled.filter((p) => p.prepared) : levelled).map(spell));
 	}
 	for (const p of b.spells) if (p.grantedBy) put(`Spells from ${p.grantedBy.startsWith(`${MAGIC_INITIATE}:`) ? featName(p.grantedBy, lookup) : (lookup(p.grantedBy)?.name ?? p.grantedBy)}`, spell(p));
+	put('Armor', b.armor ? armorValue(b.armor) : '');
+	put('Shield', b.shield ? 'Yes' : '');
 	return out;
 }
