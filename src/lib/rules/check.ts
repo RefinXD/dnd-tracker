@@ -166,6 +166,9 @@ export function spellCounts(b: Build, classId: string, lookup: Lookup): { cantri
 	return { cantrips: (rules.cantrips?.[c.level - 1] ?? 0) + extra, prepared: rules.prepared[c.level - 1] ?? 0, book: classId === 'wizard' ? 6 + 2 * (c.level - 1) + savant : 0 };
 }
 
+/** How many options of a group a class has at its level. */
+export const optionCount = (b: Build, classId: string, group: string) => CLASSES[classId]?.picks?.[group]?.[(b.classes.find((c) => c.classId === classId)?.level ?? 0) - 1] ?? 0;
+
 type Place = Required<Pick<Issue, 'path' | 'pick'>>;
 
 export function checkBuild(b: Build, lookup: Lookup, opts: CheckOptions = DEFAULT_OPTIONS): Issue[] {
@@ -412,7 +415,7 @@ export function checkBuild(b: Build, lookup: Lookup, opts: CheckOptions = DEFAUL
 		const groups = new Set([...b.options.map((o) => `${o.classId}/${o.group}`), ...b.classes.flatMap((c) => Object.keys(CLASSES[c.classId]?.picks ?? {}).map((g) => `${c.classId}/${g}`))]);
 		for (const key of groups) {
 			const [classId, group] = key.split('/');
-			const want = CLASSES[classId]?.picks?.[group]?.[(b.classes.find((c) => c.classId === classId)?.level ?? 0) - 1] ?? 0;
+			const want = optionCount(b, classId, group);
 			const got = b.options.filter((o) => o.classId === classId && o.group === group).length;
 			const [one, many] = PICK_GROUPS[group] ?? [group, group];
 			const name = CLASSES[classId]?.name ?? classId;

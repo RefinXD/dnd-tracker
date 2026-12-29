@@ -2,7 +2,7 @@
 // What is legal comes from the rules checker. Kept free of the server and the database. Tested in ./builder.test.ts.
 import {
 	ABILITIES, ABILITY_NAMES, ASI_FEAT, CLASSES, FIXED_OPTIONS, MAGIC_INITIATE, MAGIC_INITIATE_LISTS, SKILLS, SUBCLASS_LEVEL,
-	canMaster, casterOf, checkBuild, expertSkills, expertisePicks, featPrereqProblems, featSpells, finalScores, grantedSpells, maxSpellLevel, onSpellList, optionKey, optionNeeds, problems,
+	canMaster, casterOf, checkBuild, expertSkills, expertisePicks, featPrereqProblems, featSpells, finalScores, grantedSpells, maxSpellLevel, onSpellList, optionCount, optionKey, optionNeeds, problems,
 	raisesOf, scoresOverCap, skillPicks, skillProficiencies, skillsExceptFeatSkill, spellCounts, toSettle, totalLevel
 } from '../rules/index.ts';
 import type { Build, ClassLevel, Entry, FeatPick, Issue, Scores, SpellPick } from '../rules/types.ts';
@@ -107,7 +107,7 @@ function block(options: Option[], id: string, message: string, { lookup }: Conte
 }
 
 /** The sections without their issues, and for each part of the build that an issue can be about, the field it's in. */
-function describe(b: Build, content: Content): { sections: Section[]; places: Map<string, Place> } {
+export function describe(b: Build, content: Content): { sections: Section[]; places: Map<string, Place> } {
 	const { lookup, catalog } = content;
 	const sections: Section[] = [];
 	const places = new Map<string, Place>();
@@ -374,7 +374,7 @@ function describe(b: Build, content: Content): { sections: Section[]; places: Ma
 			const level = classes.find((c) => c.classId === classId)?.level ?? 0;
 			const table = CLASSES[classId]?.picks ?? {};
 			for (const group of new Set([...Object.keys(table), ...b.options.filter((o) => o.classId === classId).map((o) => o.group)])) {
-				const count = table[group]?.[level - 1] ?? 0;
+				const count = optionCount(b, classId, group);
 				const own = all.filter(({ o }) => o.classId === classId && o.group === group);
 				if (!count && !own.length) continue;
 				const name = `options.${classId}.${group}`;

@@ -98,7 +98,7 @@ function without(list: string[], taken: string[]): string[] {
 }
 
 /** "War Caster (+1 Wisdom)": a feat with the choices inside it, apart from its spells. */
-function featChoice(f: FeatPick, lookup: Lookup): string {
+export function featChoice(f: FeatPick, lookup: Lookup): string {
 	const inside = [splitName(f.asi ?? {}), f.skill && skillName(f.skill), f.mastery, f.detail && `${lookup(f.featId)?.asks ?? 'Choice'}: ${f.detail}`].filter(Boolean);
 	return `${featName(featId(f), lookup)}${inside.length ? ` (${inside.join(', ')})` : ''}`;
 }
