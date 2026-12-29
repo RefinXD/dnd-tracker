@@ -3,6 +3,8 @@
 	import { ABILITIES, ABILITY_NAMES, CLASSES, MAGIC_INITIATE, MAGIC_INITIATE_LISTS, SKILLS } from '#lib/rules/data.ts';
 	import { FEAT_KINDS, FIELDS, RARITIES, SCHOOLS, skillName, spellLevel, type EntryType, type FormValues } from './fields.ts';
 
+	import { DAMAGE_TYPES, TRAITS } from './spells.ts';
+
 	interface Pick {
 		id: string;
 		name: string;
@@ -81,6 +83,15 @@
 				{@render text('duration', 'Duration', '1 minute')}
 			</div>
 			<div class="ticks">{@render tick('concentration', 'Concentration')}{@render tick('ritual', 'Ritual')}</div>
+			<fieldset>
+				<legend>What it's good for</legend>
+				<div class="ticks">{#each Object.entries(TRAITS) as [id, name] (id)}{@render tick('traits', name, id)}{/each}</div>
+				<p class="mut small">Tick only what someone would pick the spell for. Support includes protecting yourself. Control is anything that hinders enemies.</p>
+			</fieldset>
+			<fieldset>
+				<legend>Damage types, if it deals damage</legend>
+				<div class="ticks">{#each DAMAGE_TYPES as t (t)}{@render tick('damageTypes', t, t)}{/each}</div>
+			</fieldset>
 			<fieldset>
 				<legend>Classes that can take it</legend>
 				<div class="ticks">{#each classNames as c (c.id)}{@render tick('classes', c.name, c.id)}{/each}</div>

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { bonusSplits } from '../rules/index.ts';
 import type { Entry } from '../rules/types.ts';
-import { originFeatOptions, spellOptions, splitId, splitName } from './options.ts';
+import { option, originFeatOptions, spellOptions, splitId, splitName } from './options.ts';
 
 const spell = (id: string, name: string, level: number, ...classes: string[]): Entry => ({ id, type: 'spell', name, level, classes });
 // Not in alphabetical order, so the sorting shows.
@@ -38,6 +38,11 @@ test("a druid's level 1 and 2 spells, by level and then by name", () => {
 		{ id: 'barkskin', name: 'Barkskin', level: 2 },
 		{ id: 'moonbeam', name: 'Moonbeam', level: 2 }
 	]);
+});
+
+test('a spell brings its traits and damage types, for the filters', () => {
+	const fireBolt: Entry = { id: 'fire-bolt', type: 'spell', name: 'Fire Bolt', level: 0, classes: ['wizard'], traits: ['damage'], damageTypes: ['Fire'] };
+	assert.deepEqual(option(fireBolt), { id: 'fire-bolt', name: 'Fire Bolt', level: 0, traits: ['damage'], damageTypes: ['Fire'] });
 });
 
 test('the origin feats, with Magic Initiate once for each spell list', () => {

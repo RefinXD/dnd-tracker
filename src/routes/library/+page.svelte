@@ -5,7 +5,7 @@
 
 <svelte:head><title>Library · Party ledger</title></svelte:head>
 
-{#snippet filter(name: 'type' | 'class' | 'level' | 'source', label: string, options: { id: string; name: string }[])}
+{#snippet filter(name: 'type' | 'class' | 'level' | 'source' | 'trait' | 'damage', label: string, options: { id: string; name: string }[])}
 	<label>{label}
 		<select {name} value={data.filters[name]} onchange={send}>
 			<option value="">Any</option>
@@ -40,6 +40,8 @@
 	{@render filter('class', 'Class', data.classes)}
 	{@render filter('level', 'Level', data.levels)}
 	{@render filter('source', 'Source', data.sources)}
+	{@render filter('trait', 'Spell good for', data.traits)}
+	{@render filter('damage', 'Damage type', data.damages)}
 	<button>Search</button>
 	{#if data.filtered}<a href="/library">Clear</a>{/if}
 </form>
@@ -77,6 +79,7 @@
 	.filters { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
 	.filters label { flex: 1 1 128px; font-size: var(--small); font-weight: 400; color: var(--mut); }
 	.filters input, .filters select { font-size: 17px; }
+	.filters label:not(.q) { max-width: 200px; }
 	.filters .q { flex: 3 1 240px; }
 	.filters a { line-height: 40px; }
 	[role='status'] { margin: 24px 0 8px; }

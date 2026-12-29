@@ -3,8 +3,9 @@
 import { ABILITIES, ABILITY_NAMES, CLASSES, MAGIC_INITIATE, MAGIC_INITIATE_LISTS } from '../rules/index.ts';
 import type { Build, Entry, FeatPick, Lookup, Scores, SpellPick } from '../rules/types.ts';
 import { signed } from '../library/fields.ts';
+import type { SpellTags } from '../library/spells.ts';
 
-export interface Option {
+export interface Option extends SpellTags {
 	id: string;
 	name: string;
 	level?: number; // spells: the form groups them by level
@@ -16,7 +17,11 @@ export interface Content {
 }
 
 export const byName = (a: Option, b: Option) => (a.level ?? 0) - (b.level ?? 0) || a.name.localeCompare(b.name);
-export const option = (e: Entry): Option => ({ id: e.id, name: e.name, ...(e.type === 'spell' ? { level: e.level ?? 0 } : {}) });
+export const option = (e: Entry): Option => ({
+	id: e.id,
+	name: e.name,
+	...(e.type === 'spell' ? { level: e.level ?? 0, ...(e.traits && { traits: e.traits }), ...(e.damageTypes && { damageTypes: e.damageTypes }) } : {})
+});
 
 // ---- Background bonuses, written as 'con:1,wis:2'
 

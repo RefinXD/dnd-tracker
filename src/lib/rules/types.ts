@@ -1,5 +1,7 @@
 // Shared types for the rules engine. Type-only syntax so Node can run it with --experimental-strip-types.
 
+import type { Trait } from '../library/spells.ts';
+
 export type Ability = 'str' | 'dex' | 'con' | 'int' | 'wis' | 'cha';
 export type Scores = Record<Ability, number>;
 
@@ -141,6 +143,8 @@ export interface Entry {
 	asks?: string; // feat: a label for a choice the app only writes down, such as 'Damage type'
 	school?: string; // spell
 	ritual?: boolean; // spell
+	traits?: Trait[]; // spell: what it's good for
+	damageTypes?: string[]; // spell with the trait 'damage'
 	group?: 'invocation' | 'metamagic'; // class option
 	needs?: string; // class option: entry id of another option
 	reminder?: string; // class option: a prerequisite the DM checks

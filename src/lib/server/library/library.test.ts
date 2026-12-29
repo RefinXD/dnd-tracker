@@ -34,6 +34,16 @@ test('a spell keeps its fields, class lists and subclass lists', () => {
 	assert.equal(v.data.concentration, false);
 });
 
+test('a spell keeps its traits and damage types, in a fixed order', () => {
+	const v = good('spell', { level: '3', classes: 'wizard', traits: ['control', 'damage'], damageTypes: ['Fire', 'Cold'] });
+	assert.deepEqual([v.data.traits, v.data.damageTypes], [['damage', 'control'], ['Cold', 'Fire']]);
+	const none = good('spell', { level: '3', classes: 'wizard' });
+	assert.ok(!('traits' in none.data) && !('damageTypes' in none.data));
+	bad('spell', { level: '3', classes: 'wizard', traits: 'tanking' }, /What it's good for: pick/);
+	bad('spell', { level: '3', classes: 'wizard', traits: 'damage', damageTypes: 'Water' }, /Damage types: pick/);
+	bad('spell', { level: '3', classes: 'wizard', traits: 'healing', damageTypes: 'Fire' }, /tick Damage too/);
+});
+
 test('a cantrip is level 0, not missing', () => {
 	assert.equal(good('spell', { level: '0', classes: 'wizard' }).data.level, 0);
 	bad('spell', { classes: 'wizard' }, /spell level/i);
@@ -95,7 +105,7 @@ test('only wikidot web links are accepted', () => {
 test('editing without changes keeps an entry the same', () => {
 	const cases: [EntryType, Record<string, string | string[]>][] = [
 		['feat', { prereqMode: 'all', 'prereq.str': '13', proficiency: 'heavy armor', 'ability.str': '1', ac: '1', speedBonus: '10', 'save.con': '1', 'passive.insight': '5', saveProf: ['con', 'wis'] }],
-		['spell', { level: '0', classes: ['wizard'], subclassLists: 'fighter:eldritch-knight', school: 'Illusion', concentration: 'on' }],
+		['spell', { level: '0', classes: ['wizard'], subclassLists: 'fighter:eldritch-knight', school: 'Illusion', concentration: 'on', traits: ['damage', 'utility'], damageTypes: 'Psychic' }],
 		['species', { speed: '30', skillProf: 'perception', skillPicks: '1', skillFrom: ['insight', 'survival'], originFeats: '1' }],
 		['feat', { featKind: 'origin', repeatable: 'on', skillPicks: '3', skillOrTool: 'on', initiativeProficiency: 'on' }],
 		['background', { abilityOptions: ['str', 'dex', 'con'], originFeat: 'magic-initiate:druid', skillPicks: '2' }],

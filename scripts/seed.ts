@@ -13,6 +13,7 @@ import { SRD_SOURCE } from '../src/lib/library/fields.ts';
 import type { EntryData } from '../src/lib/server/db/schema.ts';
 import { CLASSES, SKILLS, SUBCLASS_LEVEL } from '../src/lib/rules/data.ts';
 import type { Ability, Build, Entry, GrantedSpell, Scores } from '../src/lib/rules/types.ts';
+import { SRD_SPELL_TAGS } from './spell-tags.ts';
 import { FEAT_DATA, LINEAGE_DATA, SPECIES_DATA, SUBCLASS_DATA } from './srd-2024.ts';
 
 const CANDIDATE_BASES = [
@@ -138,7 +139,8 @@ async function srdRows(): Promise<Row[]> {
 				components: (s.components ?? []).join(', ') + (s.material ? ` (${s.material})` : ''),
 				duration: s.duration,
 				concentration: !!s.concentration,
-				ritual: !!s.ritual
+				ritual: !!s.ritual,
+				...SRD_SPELL_TAGS.get(s.index)
 			},
 			description: text(s.description, s.higher_level && `At higher levels: ${s.higher_level}`)
 		});
@@ -157,6 +159,10 @@ async function srdRows(): Promise<Row[]> {
 	if (wrong.length) throw new Error(`Always prepared spells that don't exist: ${wrong.join(', ')}.`);
 	const lost = [...Object.keys(SPECIES_DATA), ...Object.keys(LINEAGE_DATA), ...Object.keys(SUBCLASS_DATA), ...Object.keys(FEAT_DATA)].filter((id) => !byId.has(id));
 	if (lost.length) throw new Error(`scripts/srd-2024.ts names entries that don't exist: ${lost.join(', ')}.`);
+	const lostTags = [...SRD_SPELL_TAGS.keys()].filter((id) => byId.get(id)?.type !== 'spell');
+	if (lostTags.length) throw new Error(`scripts/spell-tags.ts names spells that don't exist: ${lostTags.join(', ')}.`);
+	const untagged = rows.filter((r) => r.type === 'spell' && !r.data.traits);
+	if (untagged.length) console.warn(`No traits in scripts/spell-tags.ts, so the filters won't find them: ${untagged.map((r) => r.name).join(', ')}.`);
 	return rows;
 }
 

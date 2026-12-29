@@ -1,6 +1,7 @@
 // An entry's structured fields as short label/value lines, for lists and the entry page.
 import { ABILITIES, ABILITY_NAMES, CLASSES } from '../rules/data.ts';
 import type { Entry, Scores } from '../rules/types.ts';
+import { traitLine } from './spells.ts';
 import { FEAT_KINDS, TYPE_LABELS, ordinal, signed, skillName, spellLevel, type EntryType } from './fields.ts';
 
 interface Shown {
@@ -32,6 +33,7 @@ export function shortLine({ type, data: d }: Shown): string {
 	const own = all.filter((c) => !c.includes(':'));
 	const classes = [...new Set((own.length ? own : all).map((c) => CLASSES[c.split(':')[0]]?.name ?? c))];
 	parts.push(classes.join(', '), d.category as string | undefined, d.rarity as string | undefined);
+	if (type === 'spell') parts.push(traitLine(d));
 	return parts.filter(Boolean).join(' · ');
 }
 
@@ -40,6 +42,7 @@ export function facts({ type, data: d }: Shown, nameOf: NameOf): [string, string
 	const p = d.prereq ?? {};
 	const out: [string, string | undefined | false][] = [];
 	if (type === 'spell') {
+		out.push(['Good for', traitLine(d)]);
 		out.push(['Level', d.level === undefined ? undefined : spellLevel(d.level)], ['School', d.school as string], ['Casting time', d.castingTime as string]);
 		out.push(['Range', d.range as string], ['Components', d.components as string], ['Duration', d.duration as string]);
 		out.push(['Concentration', !!d.concentration && 'Yes'], ['Ritual', !!d.ritual && 'Yes']);
