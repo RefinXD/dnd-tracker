@@ -1,13 +1,14 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { db, schema } from './db/index.ts';
 import { makeLookup } from '../rules/lookup.ts';
 import type { Entry } from '../rules/types.ts';
+import type { EntryData } from './db/schema.ts';
 
 export const CAMPAIGN_ID = 'main'; // one campaign for now; every table already carries campaign_id
 
 type Row = typeof schema.entries.$inferSelect;
 
-export const toEntry = (r: Row): Entry => ({ ...r.data, id: r.id, type: r.type, name: r.name });
+export const toEntry = (r: Pick<Row, 'id' | 'type' | 'name' | 'data'>): Entry => ({ ...r.data, id: r.id, type: r.type, name: r.name });
 
 /** All approved entries for a campaign, as a rules-engine lookup plus the raw rows for display. */
 export function loadContent(campaignId = CAMPAIGN_ID) {
@@ -19,4 +20,25 @@ export function loadContent(campaignId = CAMPAIGN_ID) {
 	const byId = new Map(rows.map((r) => [r.id, r]));
 	const entries = rows.map(toEntry);
 	return { lookup: makeLookup(entries), row: (id: string) => byId.get(id), catalog: () => entries };
+}
+
+const BUILDER_TYPES: Entry['type'][] = ['species', 'lineage', 'background', 'feat', 'spell', 'subclass', 'class-option', 'equipment'];
+/** What an entry's own page shows and the rules don't read. A new field like that has to be added here to compile. */
+const SHOWN_ONLY: Record<Exclude<keyof EntryData, keyof Entry>, true> = {
+	castingTime: true, range: true, components: true, duration: true, concentration: true,
+	category: true, cost: true, weight: true, rarity: true, attunement: true
+};
+
+/** The entries the character builder offers, small enough to send to the page. `makeContent` turns them into a lookup there. */
+export function builderEntries(campaignId: string): Entry[] {
+	const { id, type, name, data } = schema.entries;
+	const rows = db
+		.select({ id, type, name, data })
+		.from(schema.entries)
+		.where(and(eq(schema.entries.campaignId, campaignId), eq(schema.entries.status, 'approved'), inArray(type, BUILDER_TYPES)))
+		.all();
+	return rows
+		.map(toEntry)
+		.filter((e) => e.type !== 'equipment' || e.weapon || e.armor)
+		.map((e) => Object.fromEntries(Object.entries(e).filter(([key]) => !Object.hasOwn(SHOWN_ONLY, key))) as unknown as Entry);
 }
