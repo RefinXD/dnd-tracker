@@ -12,7 +12,9 @@ build into sections of legal choices, applies one change at a time, and compares
 and the server runs it again. Requests live in the existing `change_requests` table, handled by a new `requests.ts`
 beside the import drafts. No new dependencies.
 
-**Design:** [Character builder design](../specs/2026-12-29-character-builder-design.md), approved by the DM.
+**Design:** [Character builder design](../specs/2026-12-29-character-builder-design.md), approved by the DM. PRs A, B and C
+follow [Equipment and actions](../specs/2026-12-30-equipment-and-actions-design.md), approved on 2026-12-30. Where the two
+differ, the newer one counts: armor class is always calculated, and armor lives in the equipment list.
 
 ## The PRs, in landing order
 
@@ -23,21 +25,29 @@ beside the import drafts. No new dependencies.
 | 3 | `feat(library): record what feats and class options ask for` | 1, 2 | Yes: the form, and the 32 feats |
 | 4 | `feat(builder): describe a build as legal choices` | 1, 2 | |
 | 5 | `feat(builder): apply one change and read a build safely` | 4 | |
-| 6 | `feat(party): keep level-ups and changes as requests` | 5 | |
-| 7 | `feat(party): let the DM review requests` | 3, 6 | Yes |
+| A | `feat(party): keep equipment as a list, and armor class with it` | 3 | Yes |
+| 6 | `feat(party): keep level-ups and changes as requests` | 5, A | |
+| B | `feat(sheet): show what a character can do on a turn` | A | Yes |
+| 7 | `feat(party): let the DM review requests` | 6, B | Yes |
 | 8 | `feat(builder): add the page to level up and change a character` | 7 | Yes |
-| 9 | `feat(builder): let players swap spells and masteries themselves` | 8 | Yes |
+| C | `feat(sheet): keep track of slots, uses, conditions and concentration` | 7 | Yes |
+| 9 | `feat(builder): let players swap spells and masteries themselves` | 8, C | Yes |
 | 10 | `docs(builder): prove it on the whole party and document it` | 9 | |
 
 ```
-1 ─┬─ 4 ── 5 ── 6 ──┬─ 7 ── 8 ── 9 ── 10
-2 ─┴─ 3 ────────────┘
+1 ─┬─ 4 ── 5 ─┬─ 6 ─┬─ 7 ─┬─ 8 ─┬─ 9 ── 10
+2 ─┴─ 3 ── A ─┴─ B ─┘     └─ C ─┘
 ```
 
+PRs 1 to 4 are merged.
+
 - PRs 1 and 2 run side by side from `main`: they share no file. So do 3 and 4, once 1 and 2 are done.
+- Side by side: 5 and A, 6 and B, 8 and C. A, 6 and C each add a migration, so they never run together. 6 and B both touch
+  `characters/[id]/+page.server.ts`, and 8 and C both touch that page: the second one to merge is rebased and checked again.
 - The review page (7) lands before the player's page (8), so a player can never send a request that nobody can answer.
 - A PR branches from `main`, or from the PR it waits for if that one isn't merged yet.
-- This plan and the design are committed with PR 1.
+- This plan and the design were committed with PR 1. The equipment and actions design, and the changes to this plan, go in
+  with PR A.
 - `stronger-passwords` also changes the README. Merge it before PR 10 to avoid a conflict.
 
 ## How it runs
@@ -92,7 +102,8 @@ differ between runs.
 - Tests and checks run in memory or on a copy of the database, never on `data/ledger.db`.
 - A missing choice has `missing: true` and never counts as a rule problem. A reminder has `severity: 'warning'`.
 - No pick disappears without a message to the player.
-- The server never takes these from the page: `allowed`, `bonuses`, `name`, `acOverride`.
+- The server never takes these from the page: `allowed`, `bonuses`, `name`.
+- What a character carries, wears and has spent is never part of the build. `versionOf` always gets the stored build.
 - Player notes and DM notes: at most 1,000 characters. Reasons for allowing a rule: at most 300.
 - The form for imported drafts (`openPoints`, `applyAnswers`, `SettleForm.svelte`) keeps its behaviour and its tests.
 
@@ -103,6 +114,9 @@ differ between runs.
 3. The DM accepts while the player takes the request back, or either clicks twice: one of them wins, and the other gets a message. (PR 6)
 4. A library entry changes between sending and accepting: accepting checks the rules again with the library as it is now. (PR 6)
 5. A prepared spell becomes always prepared through a new subclass or feat: it is marked "you already have it", so it isn't paid for twice. (PR 4)
+6. Reading the equipment text changes someone's armor class: it stops, and nothing is saved. (PR A)
+7. The DM and the player tap at the same moment, or a slow connection sends a tap twice: a slot is spent once. (PR C)
+8. A level-up is accepted while the player changes armor or spends a slot: neither is lost. (PRs 6 and C)
 
 ## Files
 
@@ -119,6 +133,11 @@ differ between runs.
 | `src/lib/server/party/requests.ts` (new) | Requests in the database |
 | `src/routes/characters/[id]/change/` (new) | The page |
 | `src/lib/characters/builder/*.svelte` (new) | Its parts, and the before and after tables |
+| `src/lib/rules/gear.ts` (new) | What is worn, armor class in words, training |
+| `src/lib/rules/actions.ts` (new) | Attacks, and what a character can do on a turn |
+| `src/lib/rules/{resources,play,conditions}.ts` (new) | What has uses, one step of play, the 15 conditions |
+| `src/lib/server/party/{equipment,play}.ts` (new) | The equipment list and the play state in the database |
+| `src/routes/characters/[id]/play/` (new) | The address for live updating |
 | `scripts/fill-feats.ts` (new) | One-time: what the DM's own feats ask for |
 | `scripts/bench.ts` (new) | The speed probes, on a copy of the database |
 
@@ -326,7 +345,7 @@ Field names, used by PRs 5, 8 and 9:
 | Skills and options | `skills`, `expertise`, `options.<class>.<group>` |
 | Origin | `species`, `lineage`, `background` |
 | Scores | `method`, `split`, `base.<ability>` |
-| Armor | `armor`, `shield` |
+| Armor | `armor`, `shield` (PR 5 takes these out) |
 
 - [ ] **Unit:**
 
@@ -362,6 +381,8 @@ test('no issue gets lost', () => {
 
 **You can see:** nothing new yet.
 
+- [ ] **Armor leaves the builder,** as its own commit: `choicesFor` loses the section `armor` with the fields `armor` and `shield`, and `options.ts` loses `armorOptions`, `armorId`, `readArmor` and `armorValue`. `buildChanges` loses the rows Armor and Shield. Their tests go. Armor is changed in the equipment list of PR A.
+
 **First, changes**
 
 **Files:** Create `src/lib/builder/edits.ts`. Test: `src/lib/builder/builder.test.ts`
@@ -395,9 +416,9 @@ removeClass(b: Build, classId: string, content: Content): Edited;
 ```ts
 readBuild(input: unknown, keep: Build, content: Content): { ok: true; build: Build } | { ok: false; problem: string };
 ```
-`keep` is the stored build that `allowed`, `bonuses`, `name` and `acOverride` come from.
+`keep` is the stored build that `allowed`, `bonuses` and `name` come from. A stored `armor`, `shield` or `acOverride` comes from it too. Nothing reads those any more, but without them a build with no changes would look changed.
 
-- [ ] **Unit.** Every fixture survives a round trip through `JSON.parse(JSON.stringify(b))`. Input with its own `allowed`, `bonuses`, `name` or `acOverride` gives `keep`'s values. Unknown properties are dropped. Refused with "This character couldn't be read. Reload the page.":
+- [ ] **Unit.** Every fixture survives a round trip through `JSON.parse(JSON.stringify(b))`. Input with its own `allowed`, `bonuses`, `name`, `armor`, `shield` or `acOverride` gives `keep`'s values. Unknown properties are dropped. Refused with "This character couldn't be read. Reload the page.":
   - not an object, or `version` isn't 2;
   - an id that isn't in the library, unless `keep` has it too;
   - an entry of the wrong type, such as a feat as `speciesId`;
@@ -410,19 +431,122 @@ readBuild(input: unknown, keep: Build, content: Content): { ok: true; build: Bui
 
 ---
 
+## PR A: the equipment list
+
+**You can see:** equipment is a list that players change themselves, and armor class follows what they wear.
+
+**Design for A, B and C:** [Equipment and actions](../specs/2026-12-30-equipment-and-actions-design.md).
+
+**Files:** Create `src/lib/rules/{gear,gear.test}.ts`, `src/lib/server/party/{equipment,equipment.test}.ts`, `src/lib/characters/EquipmentList.svelte`, `scripts/read-equipment.ts`, `drizzle/0006_*` (made by `npm run db:generate`). Modify `src/lib/rules/{types,data,calc,index}.ts`, `src/lib/server/db/schema.ts`, `src/lib/server/party/{core,store,settle}.ts`, `src/lib/server/library/{core,store}.ts`, `src/lib/library/{fields,describe}.ts`, `src/lib/library/EntryForm.svelte`, `src/routes/{+page.server.ts,characters/[id]/+page.server.ts,characters/[id]/+page.svelte}`, `scripts/{seed,srd-items,srd-2024,feat-details}.ts`, `package.json`. Leave `src/lib/builder/choices.ts` alone: PR 5 changes it.
+
+**First, the rules**
+
+**Produces:**
+```ts
+// types.ts
+interface Item { id: string; entryId?: string; name: string; count: number; inUse?: boolean; bonus?: 1 | 2 | 3; actsAs?: string } // actsAs: the weapon or armor a magic item is, by entry id
+type ArmorKind = 'light' | 'medium' | 'heavy' | 'shield';
+Armor gets: strength?: number;           // a lower Strength costs 10 feet of speed
+Entry gets: shield?: boolean;            // equipment
+Effects gets: acInArmor?: number;        // Defense: 1
+              mediumDexCap?: number;     // Medium Armor Master: 3
+              training?: ArmorKind[]; martial?: boolean; // Lightly, Moderately and Heavily Armored, Martial Weapon Training
+// data.ts, ClassRules
+armor: ArmorKind[]; multiclassArmor: ArmorKind[]; martial?: 'all' | 'light' | 'finesse or light'; multiclassMartial?: boolean;
+// gear.ts
+armorKind(a: Armor): ArmorKind;                                   // dexCap null: light, 0: heavy, else medium
+gearOf(item: Item, lookup: Lookup): { weapon?: Weapon; armor?: Armor; shield?: boolean }; // through actsAs, else entryId
+wear(b: Build, items: Item[] | null, lookup: Lookup): Build;      // armor and shield from the list; null: b as it is
+acLine(b: Build, items: Item[] | null, lookup: Lookup): string;   // 'Chain Mail 16, shield 2'
+trainedArmor(b: Build, lookup: Lookup): Set<ArmorKind>;
+isProficient(b: Build, w: Weapon, lookup: Lookup): boolean;
+gearReminders(b: Build, items: Item[] | null, lookup: Lookup): Issue[]; // severity 'warning'
+```
+`Sheet` loses `acHint` and `acConfirmed`, and `Build` loses `acOverride`: `sheet.ac` is always calculated. An `acOverride` still in stored JSON is ignored.
+
+| Class | Armor | When added later | Martial weapons |
+| --- | --- | --- | --- |
+| Barbarian | light, medium, shield | shield | all, also later |
+| Bard, Warlock | light | light | |
+| Cleric | light, medium, shield | the same | |
+| Druid | light, shield | the same | |
+| Fighter, Paladin | light, medium, heavy, shield | light, medium, shield | all, also later |
+| Ranger | light, medium, shield | the same | all, also later |
+| Monk | | | light, only as the first class |
+| Rogue | light | light | finesse or light, only as the first class |
+| Sorcerer, Wizard | | | |
+
+Everyone is proficient with simple weapons. The option Protector adds heavy armor and all martial weapons; Warden adds medium armor and all martial weapons.
+
+- [ ] **Unit, first,** in `gear.test.ts`. The character has Strength 14 and Dexterity 14 unless it says otherwise.
+
+| Case | Expected |
+| --- | --- |
+| Nothing worn | armor class 12 |
+| Chain Mail and a shield worn | 18; `acLine` 'Chain Mail 16, shield 2' |
+| The same, not ticked | 12 |
+| Chain Mail +1 and a shield +1 | 20 |
+| Half Plate with Dexterity 16 | 17, and 18 with Medium Armor Master |
+| Defense, with and without armor | +1, +0 |
+| Monk 3 with Wisdom 16, then with a shield | 15, then 14 and no extra speed |
+| Barbarian with Constitution 16 and a shield | 17 |
+| Chain Mail with Strength 12 | speed 20 instead of 30, and a reminder |
+| Wizard in Chain Mail | reminder: "Chain Mail: this character isn't trained with heavy armor, so they have disadvantage on Strength and Dexterity rolls and can't cast spells." |
+| A magic item with `actsAs` Quarterstaff | `gearOf` gives the Quarterstaff's `weapon` |
+| `items` is `null` | the same build object |
+
+  Also: `wear` never changes its input, and `isProficient` for each row of the class table, for a rogue with a Rapier and a Longsword, and for a fighter's level added to a wizard.
+- [ ] **Build.** `reviewBuild` gets a last parameter `items: Item[] | null` and wears them on both the build and `imported.before`. Every page, `saveAnswers` and `acceptDraft` pass the character's items. `versionOf` always gets the stored build.
+
+**Then, the list**
+
+**Produces:**
+```ts
+// schema.ts, characters: items (JSON Item[], nullable: not read yet), acChange (JSON { at: number; text: string }, nullable)
+// store.ts
+interface Me { id: string; role: string; campaignId: string }
+// equipment.ts
+type ItemChange =
+	| { kind: 'add'; entryId?: string; name: string; count: number }
+	| { kind: 'count'; id: string; count: number }
+	| { kind: 'bonus'; id: string; bonus: 0 | 1 | 2 | 3 }
+	| { kind: 'actsAs'; id: string; entryId: string | null }
+	| { kind: 'use'; id: string; on: boolean }
+	| { kind: 'remove'; id: string };
+changeItem(me: Me, characterId: string, change: ItemChange): { ok: true; message?: string } | { ok: false; message: string };
+readItems(text: string, b: Build, content: Content): { items: Item[]; rest: string }; // rest: the money line
+itemChoices(campaignId: string, q: string): { id: string; name: string; type: string }[]; // equipment and magic items, at most 20
+```
+
+- [ ] **Unit,** in memory as in `store.test.ts`:
+  - The player and the DM can change an accepted character's list. Another player and a draft are refused, and nothing changes.
+  - Putting on Chain Mail takes off Leather, with the message "Leather came off." Armor class went from 13 to 16, so `acChange.text` is "put on Chain Mail. Armor class 13 → 16." A change that leaves armor class alone leaves `acChange` alone.
+  - Refused with a message: more than 100 items, a name over 100 characters or empty, a count outside 1 to 999, a bonus on something that isn't a weapon, armor or shield, `actsAs` on something that isn't a magic item, an entry of another type.
+  - `readItems('Light Hammer, +1\n2 × Dagger\nStudded Leather\nShield\nOdd Stone\n\nMoney: 5 gp', …)` for a build wearing Studded Leather without a shield gives a Light Hammer with `bonus: 1` in use, 2 Daggers in use, Studded Leather worn, the Shield not worn, and Odd Stone as a name only. `rest` is `Money: 5 gp`.
+  - Names match in any case, and with or without "Armor" and hyphens at the end or in between ("Half Plate" finds "Half Plate Armor").
+  - `usesOf` names a character who carries the entry or has it as `actsAs`.
+  - `parseEntry('equipment', toValues(row), …)` gives back the same `weapon`, `armor` and `shield`. The same for a magic item.
+- [ ] **Build** the list, its form actions `item` and `acBonus` (the DM: −10 to 10, saved as `bonuses.ac` through `changeBuild`), and the library form's fields for weapons and armor. Everything works without JavaScript.
+- [ ] **Data.** The seed fills `armor.strength` and `shield`, and gives Defense `acInArmor: 1`. `fill-feats` also takes `effects`. The lead adds Medium Armor Master and the four training feats to `characters/feat-details.json`, and the DM confirms those five lines.
+- [ ] **`npm run read-equipment`** reads the text of every character whose `items` is `null`, in one transaction. It ends with "7 characters read. Armor class is the same for all." If a number would change it stops: "Armor class would change for N characters. Nothing was changed.", with the names. `saveDraft` reads the text the same way.
+- [ ] **Live.** On a copy: migrate, seed, `fill-feats`, `read-equipment`. Armor class, sheets, versions and reviews of all seven are the same before and after. In the browser, as player, other player and DM: add, change, wear, remove, and the bonus field. At 375 and 1280 pixels, light and dark, with the keyboard, without console errors.
+- [ ] **Perf.** The home page and a character page on the server: fails if the middle is more than 10 ms above `main`.
+- [ ] **The DM looks before it merges.** Screenshots, and the running app on the copy.
+
+---
+
 ## PR 6: requests
 
 **You can see:** nothing new yet. The server can keep, send and accept a level-up.
 
-**Files:** Create `src/lib/server/party/requests.ts`, `src/lib/server/party/requests.test.ts`, `drizzle/0005_*` (made by `npm run db:generate`). Modify `src/lib/builder/changes.ts`, `src/lib/server/db/schema.ts`, `src/lib/server/party/store.ts`, `src/routes/characters/[id]/+page.server.ts`
+**Files:** Create `src/lib/server/party/requests.ts`, `src/lib/server/party/requests.test.ts`, `drizzle/0007_*` (made by `npm run db:generate`). Modify `src/lib/server/db/schema.ts`, `src/lib/server/party/store.ts`, `src/routes/characters/[id]/+page.server.ts`
 
-**Consumes:** `readBuild`, `builderEntries`, `makeContent`; `versionOf`, `reviewBuild`, `allow`, `disallow` as they are.
+**Consumes:** `readBuild`, `builderEntries`, `makeContent`; `Me` and `reviewBuild` with its `items` from PR A; `versionOf`, `allow`, `disallow` as they are.
 **Produces:**
 ```ts
 // schema.ts, change_requests: base (JSON Build, nullable), playerNote (text, nullable); kind also 'swap'
-interface Me { id: string; role: string; campaignId: string }
 interface OpenRequest { id: string; characterId: string; kind: 'level-up' | 'fix'; state: 'draft' | 'submitted' | 'returned'; base: Build; proposed: Build; playerNote: string; dmNote: string | null; version: string; submittedAt: Date | null }
-type Refused = { ok: false; reason: 'stale' | 'gone' | 'not-yours' | 'invalid' | 'blocked' | 'nothing' | 'needs-ac'; message: string };
+type Refused = { ok: false; reason: 'stale' | 'gone' | 'not-yours' | 'invalid' | 'blocked' | 'nothing'; message: string };
 openRequest(campaignId: string, characterId: string): OpenRequest | null;
 waitingRequests(campaignId: string): (OpenRequest & { name: string; owner: string | null })[]; // submitted, newest first
 saveRequest(me: Me, characterId: string, input: { build: unknown; note: string; version: string | null }): { ok: true; version: string } | Refused;
@@ -430,11 +554,9 @@ sendRequest(me: Me, characterId: string, version: string): { ok: true } | Refuse
 takeBackRequest(me: Me, characterId: string): { ok: true } | Refused;
 discardRequest(me: Me, characterId: string): { ok: true } | Refused;     // the player: draft or returned; the DM: any
 returnRequest(me: Me, characterId: string, note: string): { ok: true } | Refused;
-acceptRequest(me: Me, characterId: string, version: string, ac: number | null): { ok: true } | Refused;
-saveAsDm(me: Me, characterId: string, input: { build: unknown; version: string; ac: number | null }): { ok: true } | Refused;
+acceptRequest(me: Me, characterId: string, version: string): { ok: true } | Refused;
+saveAsDm(me: Me, characterId: string, input: { build: unknown; version: string }): { ok: true } | Refused;
 changeRequestBuild(campaignId: string, characterId: string, change: (b: Build) => Build): boolean; // allow and disallow
-// src/lib/builder/changes.ts, since the page needs it too
-movedAc(base: Build, after: Build, lookup: Lookup): { ac: number | undefined; ask: boolean };
 ```
 `version` is `versionOf(proposed)` for a request. For a first save (`null`) there must be no open request. For `saveAsDm` it is `versionOf` of the approved build. The first save stores the approved build as `base`.
 
@@ -447,14 +569,68 @@ movedAc(base: Build, after: Build, lookup: Lookup): { ac: number | undefined; as
   - Accepting with a rule problem gives `blocked`. It works after `changeRequestBuild` with `allow`. An open choice doesn't block it.
   - **Review focus 3:** after `takeBackRequest`, `acceptRequest` gives `gone`. A second accept gives `gone`.
   - **Review focus 4:** the DM raises a feat's prerequisite between send and accept: `blocked`.
-  - `movedAc`: confirmed 14 with a calculated 14, and Dexterity going up a step, gives `{ ac: 15, ask: false }`. Confirmed 17 with a calculated 14 gives `ask: true`; then accepting without `ac` gives `needs-ac`, and with 18 stores 18. If the calculated number doesn't change, `ask` is false and the confirmed number stays.
+  - Accepting a level-up that raises Dexterity gives the new armor class by itself, with what is worn at that moment.
+  - What the character carries and has spent is the same before and after accepting.
   - While a request is open, `changeBuild` returns `false`, `setOwner` returns the new value `'open-request'`, and `saveAsDm` gives `gone`. The request survives `removePlayer`, and the DM can discard it.
 - [ ] Add the columns and run `npm run db:generate`. Expected: a migration with only two `ALTER TABLE change_requests ADD` lines.
-- [ ] **Build.** Every function is one transaction that reads the request again first. Messages: `stale` "This changed in another tab. Reload the page to go on from there.", `gone` "This request can't be changed now. Reload the page.", `nothing` "Nothing has changed yet.", `needs-ac` "Enter the new armor class.".
+- [ ] **Build.** Every function is one transaction that reads the request again first. Messages: `stale` "This changed in another tab. Reload the page to go on from there.", `gone` "This request can't be changed now. Reload the page.", `nothing` "Nothing has changed yet.".
 - [ ] In the character page's actions, `allow` and `disallow` go to the request when one is open, and `owner` shows "Finish or discard the open request first." for `'open-request'`.
 - [ ] **Live.** Run `npm run db:migrate` on a copy: the seven drafts and the counts per table are unchanged. Accept one character there, then take it through save, send, return, send and accept with a script. The sheet in the browser shows level 4.
 - [ ] **Perf.** `saveRequest` on the copy: slowest 5% under 50 ms, next to `saveAnswers` on `main` measured the same way.
 - [ ] **Interrogate** PRs 4 to 6 together. Each finding that a run proves is fixed, with a test, before PR 7 starts.
+
+---
+
+## PR B: actions
+
+**You can see:** every sheet has an **Actions** section, with attacks and what else the character can do on a turn.
+
+**Files:** Create `src/lib/rules/{actions,actions.test}.ts`, `src/lib/characters/ActionList.svelte`, `scripts/{action-tags,action-tags.test}.ts`. Modify `src/lib/rules/{types,index}.ts`, `src/lib/library/{fields,describe}.ts`, `src/lib/library/EntryForm.svelte`, `src/lib/server/library/{core,library.test}.ts`, `src/lib/server/content.ts` (`SHOWN_ONLY`), `src/routes/characters/[id]/{+page.server.ts,+page.svelte}`, `scripts/{seed,srd-items,srd-2024.test}.ts`
+
+**Consumes:** `gearOf`, `wear`, `isProficient` and `Item` from PR A.
+**Produces:**
+```ts
+// types.ts
+Weapon gets: damage?: { dice: string; type: string; twoHands?: string }; range?: [number, number]; // '1d8', 'slashing', '1d10'
+type ActionKind = 'action' | 'bonus' | 'reaction';
+Entry gets: actions?: { name?: string; kind: ActionKind }[]; // class features, feats, species, lineages, magic items; name: when it isn't the entry's own
+            cantrip?: { dice: string; type: string; roll: 'attack' | Ability; beams?: boolean }; // beams: Eldritch Blast gets more attacks, not more dice
+// actions.ts
+interface Attack { name: string; hit?: number; save?: { ability: Ability; dc: number }; damage: string; twoHands?: string; range?: string; mastery?: string; notes: string[]; spellId?: string }
+interface Act { name: string; from: string; entryId?: string; spellId?: string }
+interface Actions { times: number; attacks: Attack[]; action: Act[]; bonus: Act[]; reaction: Act[] }
+actionsFor(worn: Build, items: Item[] | null, sheet: Sheet, content: Content): Actions;
+EVERYONE: { name: string; text: string }[]; // Attack, Dash, Disengage, Dodge, Help, Hide, Influence, Magic, Ready, Search, Study, Utilize
+```
+
+- [ ] **Unit, first,** in `actions.test.ts`:
+
+| Case | Expected |
+| --- | --- |
+| Fighter 3, Strength 16, Longsword +1 in use | `hit: 6`, `damage: '1d8+4 slashing'`, `twoHands: '1d10+4'` |
+| The same, not in use | no Longsword |
+| Longsword among the masteries, then not | `mastery: 'Sap'`, then none |
+| Dagger with Strength 10, Dexterity 16 | uses Dexterity |
+| Longbow with Archery, Dexterity 16 | `hit: 7`, range '150/600 ft.' |
+| Wizard with a Longsword | no proficiency bonus, note "not proficient" |
+| Monk 3 with a Dagger, Dexterity 16 | '1d6+3 piercing'; at monk 11 '1d10+3 piercing' |
+| Unarmed: Strength 16, level 3; the same for monk 3 with Dexterity 16 | `hit: 5`, '4 bludgeoning'; '1d6+3 bludgeoning' |
+| Fire Bolt at character level 1, 5, 11, 17 | '1d10', '2d10', '3d10', '4d10 fire' |
+| Eldritch Blast at level 5 | '1d10 force', note "2 beams" |
+| The same with "Agonizing Blast (Eldritch Blast)", Charisma 16 | '1d10+3 force' |
+| Agonizing Blast without a name | '1d10 force', note "Agonizing Blast adds Charisma to one cantrip" |
+| Sacred Flame with save DC 13 | `save: { ability: 'dex', dc: 13 }` |
+| Greatsword in use and a shield worn | note "needs both hands" |
+| Fighter 5, 11, 20; Ranger 5; Fighter 4 with Ranger 4 | `times` 2, 3, 4; 2; 1 |
+| Rogue 3 with a Rapier | note "Sneak Attack 2d6, once per turn" |
+| Wizard with a spell that isn't prepared | not listed |
+| `items` is `null` | unarmed strike and spells only |
+
+- [ ] **Data.** The seed fills `damage`, `twoHands` and `range` for all 38 weapons. `scripts/action-tags.ts` lists the action type of class features, SRD feats and species traits, and the damage cantrips of the open data. The seed stops if a name in it doesn't exist. A test checks that each tag agrees with the text: a feature tagged `bonus` mentions a Bonus Action, and so on, with the exceptions listed by name.
+- [ ] **Library form.** Damage, type, damage with two hands, and range for weapons. One action type for subclass features, class features, feats and magic items. Round trip as in PR A.
+- [ ] **Live.** On a copy: the lead reads the attack tables from the PDFs in `characters/` (form fields `Wpn Name`, `Wpn1 AtkBonus`, `Wpn1 Damage`, through pypdf) and compares by name. All 15 weapon rows, 7 unarmed strikes and 9 spell rows match. The magic staff needs its `actsAs` first. Report counts, not names. In the browser at 375 and 1280 pixels, light and dark: spells open in the side window, features open their text.
+- [ ] **Perf.** A character page on the server: fails if the middle is more than 10 ms above PR A. `builderEntries` as JSON: fails above 200 KB.
+- [ ] **The DM looks before it merges.**
 
 ---
 
@@ -464,11 +640,11 @@ movedAc(base: Build, after: Build, lookup: Lookup): { ac: number | undefined; as
 
 **Files:** Create `src/lib/characters/RequestReview.svelte`, `src/lib/characters/builder/ChangesTable.svelte`. Modify `src/routes/characters/[id]/{+page.server.ts,+page.svelte}`, `src/routes/{+page.server.ts,+page.svelte}`
 
-**Consumes:** `waitingRequests`, `openRequest`, `acceptRequest`, `returnRequest`, `discardRequest`, `takeBackRequest`, `movedAc`, `buildChanges`.
+**Consumes:** `waitingRequests`, `openRequest`, `acceptRequest`, `returnRequest`, `discardRequest`, `takeBackRequest`, `buildChanges`, `wear`.
 **Produces:** form actions `acceptRequest`, `returnRequest`, `discardRequest` and `takeBackRequest` on the character page; `ChangesTable { changes: ReturnType<typeof buildChanges> }`, which also replaces that page's own before and after tables.
 
 - [ ] **Home page:** waiting requests are listed with the drafts, newest first, as "Mira: level 3 → 4" or "Mira: changes", with who sent it and how many points are open or broken. A player sees their own request with its state. Other players see nothing of it.
-- [ ] **Character page, DM:** the player's note, `ChangesTable`, rule problems with **Allow, because…**, warnings, what's still open, then **Accept**, **Return** with a required note, and **Discard** after a confirmation. Accept is disabled while a problem stands, with the reason next to it. The armor class field shows when `movedAc` asks: "Armor class was confirmed at 17 and may have changed. New number:".
+- [ ] **Character page, DM:** the player's note, `ChangesTable`, rule problems with **Allow, because…**, warnings, what's still open, then **Accept**, **Return** with a required note, and **Discard** after a confirmation. Accept is disabled while a problem stands, with the reason next to it.
 - [ ] **Character page, player:** their request's state with **Take it back** while it waits, their note and the DM's note. The sheet itself shows the approved build for everyone.
 - [ ] **Live.** On a copy with a DM and two players, and a request made with PR 6's functions: allow a rule, return it, send it again, accept it. The other player can't open the request, and their forms are refused. At 375 and 1280 pixels wide, light and dark, with the keyboard, without console errors.
 - [ ] **Perf.** The home page and a character page on the server: fails if the middle is more than 10 ms above `main`, measured in the same sitting.
@@ -486,16 +662,101 @@ movedAc(base: Build, after: Build, lookup: Lookup): { ac: number | undefined; as
 **Produces:** `/characters/<id>/change?mode=level` and `?mode=change`; form actions `save`, `send`, `discard`, `apply` (the DM).
 
 - [ ] **Load.** 404 for anyone but the character's player and the DM, for drafts, and for the sample. Send the player back to the sheet if their request is `submitted`, and the DM if any request is open. Data: `base`, `proposed`, `version`, `playerNote`, `dmNote`, `entries: builderEntries(...)`, `dm`, `mode`.
-- [ ] **State.** `content = makeContent(entries)`; `now` starts as `proposed`, or as `addLevel(base, class)` for `mode=level`, where the class is the only one, or chosen first when there are several. `choicesFor`, `computeSheet` and `buildChanges` are `$derived`. Each input calls `setField`.
+- [ ] **State.** The numbers use what the character wears: `computeSheet` and `buildChanges` get `wear(build, items, lookup)`. `content = makeContent(entries)`; `now` starts as `proposed`, or as `addLevel(base, class)` for `mode=level`, where the class is the only one, or chosen first when there are several. `choicesFor`, `computeSheet` and `buildChanges` are `$derived`. Each input calls `setField`.
 - [ ] **Sections** as in the design's sketch: with `mode=level`, fresh or open ones first, marked **New**, and the rest under "Everything else". `SectionCard` shows "n of m chosen". Spell lists use `SpellPicker.svelte`, and the page includes `SpellPanel.svelte` (see the [spell traits design](../specs/2026-12-29-spell-traits-and-side-window-design.md)). `suggest` shows the draft form's link to suggest an entry.
 - [ ] **Removed picks:** a message above the sections, "Removed: Alert, because Orc gives no origin feat.", with **Undo**, which restores the build from before that change. It has `role="status"` and stays until the next change.
 - [ ] **Saving** one second after the last change, one save at a time, always with the latest version. States: "Saving…", "Saved 14:02", "Not saved. Trying again…" (every 10 seconds, and on the browser's `online` event), and for `stale` the message with a **Reload** button and no more saving. A redirect to `/login` shows "Your session has ended. Sign in in another tab, then come back here." Leaving with unsaved work asks first. The DM's page doesn't save by itself.
 - [ ] **Note:** "Note for the DM (optional)", at most 1,000 characters, saved with the changes. A returned request shows the DM's note at the top.
-- [ ] **Sending** saves first. With something open or broken it asks: "3 things are still open or against the rules. Send it anyway?" **Discard** asks: "Discard your changes? This can't be undone." The DM gets **Apply** instead, which shows `ChangesTable` first, and the armor class field when `movedAc` asks.
+- [ ] **Sending** saves first. With something open or broken it asks: "3 things are still open or against the rules. Send it anyway?" **Discard** asks: "Discard your changes? This can't be undone." The DM gets **Apply** instead, which shows `ChangesTable` first.
 - [ ] **Sheet buttons** for the player and the DM: **Level up** (not at level 20) and **Change something**, or the request's state: **Continue your changes**, or "Waiting for the DM". Remove "and can only be filled in once the character builder is there" from the draft text.
 - [ ] **Live.** On a copy with accepted characters, at 375 and 1280 pixels wide, light and dark: level up a druid, a fighter and a wizard to 4; change a species and undo it; leave and come back. **Review focus 2:** stop the server during an edit, start it again, and the work is saved. Every control has a label and works with the keyboard. No console errors.
 - [ ] **Perf.** In the browser, from an input to the updated page: slowest 5% of 50 changes under 50 ms on the DM's PC.
 - [ ] **The DM looks before it merges.** Screenshots, and the running app on the copy.
+
+---
+
+## PR C: keeping track
+
+**You can see:** spell slots and uses to tick off, conditions, concentration, and buttons for a short and a long rest.
+
+**Files:** Create `src/lib/rules/{resources,resources.test,conditions,play,play.test}.ts`, `src/lib/server/party/{play,play.test}.ts`, `src/routes/characters/[id]/play/+server.ts`, `src/lib/characters/play/{PlayBar,Boxes,Counter}.svelte`, `drizzle/0008_*` (made by `npm run db:generate`). Modify `src/lib/server/db/schema.ts`, `src/lib/characters/ActionList.svelte`, `src/routes/characters/[id]/{+page.server.ts,+page.svelte}` (one line for `PlayBar`, and the slots)
+
+**Consumes:** `actionsFor`, `Me`, `computeSheet`.
+**Produces:**
+```ts
+// resources.ts
+interface Resource { id: string; name: string; max: number; short?: 'all' | 'one'; pool?: boolean } // a long rest always gives everything back
+resourcesOf(b: Build, lookup: Lookup): Resource[];
+// play.ts, pure
+interface Counter { id: string; name: string; max: number; back: 'short' | 'long' | 'never' }
+interface Play { spent: Record<string, number>; conditions: string[]; exhaustion: number; concentration: string | null; own: Counter[]; undo?: Omit<Play, 'undo'> }
+// keys of `spent`: 'slot:1' to 'slot:9', 'pact', a Resource id, or 'own:<id>'
+type Step =
+	| { kind: 'spend'; what: string; from: number; to: number }
+	| { kind: 'condition'; name: string; on: boolean }
+	| { kind: 'exhaustion'; from: number; to: number }
+	| { kind: 'concentrate'; spellId: string | null }
+	| { kind: 'rest'; long: boolean } | { kind: 'undo' }
+	| { kind: 'track'; name: string; max: number; back: Counter['back'] } | { kind: 'untrack'; id: string };
+interface Limits { max: Record<string, number>; short: Record<string, 'all' | 'one'>; concentration: string[]; tireless: boolean }
+limitsOf(b: Build, sheet: Sheet, content: Content): Limits;
+step(p: Play, s: Step, l: Limits): { ok: true; play: Play; message?: string } | { ok: false; reason: 'stale' | 'invalid'; message: string };
+// conditions.ts
+CONDITIONS: Record<string, { name: string; text: string; attacks?: string; saves?: string; checks?: string; speed?: string; stops?: boolean }>; // 15, in our own words
+// party/play.ts; schema.ts, characters: play (JSON Play, nullable)
+readPlay(me: Me, characterId: string): { play: Play; stamp: string } | null; // stamp also changes with the build and the items
+takeStep(me: Me, characterId: string, s: Step): { ok: true; play: Play; stamp: string; message?: string } | { ok: false; status: 403 | 404 | 409 | 400; message: string };
+```
+`GET /characters/<id>/play` gives `readPlay`, and `POST` takes one `Step` as JSON. Both check who is asking, as the page does.
+
+**What has uses,** from the text of the open 2024 data. "Ability" is the modifier, at least 1. PB is the proficiency bonus.
+
+| Class | Uses (from level) | Short rest |
+| --- | --- | --- |
+| Barbarian | Rage 2, 3 (3), 4 (6), 5 (12), 6 (17); Persistent Rage 1 (15) | Rage: one |
+| Bard | Bardic Inspiration: Charisma | all, from level 5 |
+| Cleric | Channel Divinity 2 (2), 3 (6), 4 (18); Divine Intervention 1 (10) | Channel Divinity: one |
+| Druid | Wild Shape 2 (2), 3 (6), 4 (17); Wild Resurgence 1 (5) | Wild Shape: one |
+| Fighter | Second Wind 2, 3 (4), 4 (10); Action Surge 1 (2), 2 (17); Indomitable 1 (9), 2 (13), 3 (17) | Second Wind: one; Action Surge: all |
+| Monk | Focus Points = level (2), pool; Uncanny Metabolism 1 (2) | Focus Points: all |
+| Paladin | Lay on Hands 5 × level, pool; Channel Divinity 2 (3), 3 (11); Paladin's Smite 1 (2); Faithful Steed 1 (5) | Channel Divinity: one |
+| Ranger | Favored Enemy 2, 3 (5), 4 (9), 5 (13), 6 (17); Tireless: Wisdom (10); Nature's Veil: Wisdom (14) | |
+| Rogue | Stroke of Luck 1 (20) | all |
+| Sorcerer | Innate Sorcery 2; Sorcery Points = level (2), pool; Sorcerous Restoration 1 (5) | |
+| Warlock | Magical Cunning 1 (2); Contact Patron 1 (9); Mystic Arcanum 1 each (11, 13, 15, 17) | |
+| Wizard | Arcane Recovery 1; Signature Spells 2 (20) | Signature Spells: all |
+
+- **Subclasses:** Berserker, Intimidating Presence 1 (14). Land, Natural Recovery 1 (6). Open Hand, Wholeness of Body: Wisdom (6). Devotion, Holy Nimbus 1 (20). Draconic, Dragon Wings 1 (14) and Dragon Companion 1 (18). Fiend, Dark One's Own Luck: Charisma (6) and Hurl Through Hell 1 (14).
+- **Species:** Dragonborn, Breath Weapon PB and Draconic Flight 1 (5). Dwarf, Stonecunning PB. Goliath, Giant Ancestry PB and Large Form 1 (5). Orc, Adrenaline Rush PB (short rest: all) and Relentless Endurance 1. Forest gnome, Speak with Animals PB. Levels here are character levels.
+- **Feats:** Lucky PB. Each spell of level 1 or higher that a feat or a lineage gives: 1. Not for Ritual Caster's spells.
+- **Rests:** pact slots come back on a short rest, other slots on a long one. A ranger with Tireless loses one level of exhaustion on a short rest too.
+
+- [ ] **Unit, first.** `resources.test.ts`: every class at levels 1, 3, 5, 11 and 20 against this table, and one test for each species and feat line. A wizard with Fey Touched has 1 Misty Step and 1 of the chosen spell. In `play.test.ts`:
+
+| Step | Expected |
+| --- | --- |
+| Spend `slot:1` from 1 to 2, of 4 | 2 spent |
+| The same step again | `stale`, "Someone changed this first. It now says 2 spent." |
+| From 4 to 5, of 4 | `invalid` |
+| A slot level the character doesn't have, or an unknown resource | `invalid` |
+| Short rest: 2 Rages spent, 2 pact slots, 1 `slot:1` | 1, 0, 1 |
+| Long rest: anything spent, exhaustion 2, Poisoned, concentrating | nothing spent, 1, still Poisoned, not concentrating |
+| Undo after a rest; undo twice; undo after another step | as before the rest; `invalid`; `invalid` |
+| Concentrate on Bless, then on Bane | Bane, "Concentration on Bless ended." |
+| Concentrate on Fireball | `invalid` |
+| Add Stunned, Unconscious, Incapacitated, Paralyzed or Petrified while concentrating | concentration ends, with the message |
+| Add Poisoned while concentrating | it stays |
+| Exhaustion to 7 | `invalid` |
+| Own counter "Staff" of 10, spend 3, short rest, long rest, with `back: 'long'` | 3 spent, then 0 |
+| A 21st counter, a name over 60 characters, a `max` outside 1 to 99 | `invalid` |
+| The build loses a level: 4 spent of 4, now 3 | shows 3 of 3 |
+
+  In `party/play.test.ts`, in memory: the player and the DM can take steps. Another player reads, but gets 403 for a step. A draft gives 404 for a step from anyone. A build that is accepted later keeps what was spent. `versionOf` the build never changes.
+- [ ] **Build.** The bar at the top of the sheet has conditions, concentration and the rest buttons. Boxes stand next to the slots and in `ActionList`. The concentration line says "Constitution save +2, DC 10 or half the damage (30 at most)", and "with advantage" for War Caster or Eldritch Mind. Notes of conditions stand by the attacks, saving throws, skills and speed they affect. A long rest asks first, and **Undo** stays until the next change.
+- [ ] **Live updating.** While the page is visible it asks every 10 seconds, and at once when it becomes visible. A new `stamp` with the same `play` reloads the page's data. A failed step goes back with "Not saved. Try again." After a sign-out it says "Your session has ended. Sign in again." and stops asking.
+- [ ] **Live.** On a copy with two browsers, the DM and the player: both spend the same slot at once, and it's spent once. The DM adds Stunned, and within 10 seconds the player sees it and concentration has ended. Stop the server during a tap: the box goes back. At 375 pixels every box can be tapped, at least 44 pixels high. With the keyboard and a screen reader's names, light and dark, no console errors.
+- [ ] **Perf.** `GET …/play`: slowest 5% under 20 ms on the copy. The character page: fails if the middle is more than 10 ms above PR 7.
+- [ ] **The DM looks before it merges.**
 
 ---
 
@@ -538,8 +799,8 @@ latestSwap(characterId: string, lookup: Lookup): { at: Date; out: string[]; in: 
 **Files:** Modify `SPEC.md`, `README.md`, `src/lib/builder/builder.test.ts`
 
 - [ ] **Each class from 3 to 4** as a test in `builder.test.ts`: after `addLevel` and the fresh choices, `checkBuild` has no issues. Also Fighter 4 with Wizard 1, level 19 with an epic boon, and rolled hit points.
-- [ ] **SPEC.md:** the class option type, feat fields, requests, swaps, the two columns, and the build plan (a character from scratch, then the D&D Beyond checklist). **README.md:** "What's in slice 5", how to level up and approve, and how to update: `npm run db:migrate`, `npm run seed:no-sample`, `npm run fill-feats`.
-- [ ] **Live.** The design's full flow on a fresh copy, at 375 pixels wide: level up, leave, come back, send, return, send, swap while it waits, accept. Then all seven: accept each draft, level it to 4 with a plausible feat, and check the numbers by hand against the 2024 rules: hit points, proficiency bonus, scores, saves, save DC, spell slots, cantrips and prepared spells. Write down only whether they match. Delete the copy.
+- [ ] **SPEC.md:** the class option type, feat fields, requests, swaps, the new columns, equipment, actions and play state, and the build plan (a character from scratch, then the D&D Beyond checklist). Armor class is calculated, no longer typed in. Spent slots and inventory are no longer listed as left out; hit points and gold are. **README.md:** "What's in slice 5", how to level up and approve, and how to update: `npm run db:migrate`, `npm run seed:no-sample`, `npm run fill-feats`, `npm run read-equipment`.
+- [ ] **Live.** The design's full flow on a fresh copy, at 375 pixels wide: level up, leave, come back, send, return, send, swap while it waits, accept. Then all seven: accept each draft, level it to 4 with a plausible feat, and check the numbers by hand against the 2024 rules: hit points, proficiency bonus, scores, saves, save DC, spell slots, cantrips, prepared spells, armor class, attacks and number of uses. Write down only whether they match. Delete the copy.
 - [ ] **Perf.** Run `scripts/bench.ts` once more and put the table next to the one above.
 
 ## Known limits
@@ -551,7 +812,7 @@ From the design, plus two found while planning. Both are choices inside an invoc
 
 ## Not proven yet
 
-- **The class option list.** It is from memory until PR 3 checks it against the SRD 5.2.1 document. Downloading that needs
-  the DM's OK.
+- **The class option list** matches a web copy of the SRD 5.2, not the official 5.2.1 document.
+- **Ten players asking every 10 seconds** through the funnel. PR C measures one answer, not the whole table.
 - **A real phone.** The live boxes use a phone-sized window.
 - **Reviewers from another vendor.** pstack wants one on its panels. In Claude Code all seats are Claude models.
