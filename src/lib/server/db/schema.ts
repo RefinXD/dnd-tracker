@@ -84,13 +84,11 @@ export const sessions = sqliteTable('sessions', {
 
 /** Structured fields the rules engine reads (everything in Entry except id, type and name). */
 export type EntryData = Omit<Entry, 'id' | 'type' | 'name'> & {
-	school?: string;
 	castingTime?: string;
 	range?: string;
 	components?: string;
 	duration?: string;
 	concentration?: boolean;
-	ritual?: boolean;
 	// Equipment and magic items: shown, not used by the rules engine
 	category?: string;
 	cost?: string;

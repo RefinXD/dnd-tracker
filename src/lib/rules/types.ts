@@ -19,6 +19,9 @@ export interface FeatPick {
 	classLevel?: number; // for 'level': the class level that granted it
 	asi?: Partial<Scores>; // the scores this feat raises
 	spellList?: string; // Magic Initiate: the class list it uses
+	skill?: string; // from the feat's `skillOrExpertise`
+	mastery?: string; // the weapon a `weaponMastery` feat is for, by name
+	detail?: string; // the answer to the feat's `asks`
 }
 
 export interface SpellPick {
@@ -121,8 +124,25 @@ export interface Entry {
 	originFeat?: { id: string; spellList?: string }; // background: its feat; missing = the player picks one
 	originFeats?: number; // species: origin feats the player picks
 	skillChoice?: SkillChoice;
+	raises?: Ability[]; // feat: the scores its +1 can go to; epic boons without it: any score
+	saveFromRaise?: boolean; // feat: proficiency in saving throws with the raised score
+	expertiseChoice?: SkillChoice; // feat: expertise in skills the character is proficient in
+	skillOrExpertise?: string[]; // feat: one of these: proficiency, or expertise if already proficient
+	spellChoice?: SpellChoice; // feat: spells the player picks, stored with the feat's id in `grantedBy`
+	weaponMastery?: boolean; // feat: one more weapon mastery
+	asks?: string; // feat: a label for a choice the app only writes down, such as 'Damage type'
+	school?: string; // spell
+	ritual?: boolean; // spell
 	spells?: GrantedSpell[]; // always prepared, by class level (subclass) or character level (everything else)
 	effects?: Effects;
+}
+
+/** Spells a feat lets the player pick. */
+export interface SpellChoice {
+	count: number | 'proficiency'; // 'proficiency': as many as the proficiency bonus
+	level: number;
+	schools?: string[];
+	ritual?: boolean;
 }
 
 export interface GrantedSpell {

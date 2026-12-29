@@ -1,6 +1,6 @@
 // The rules checker (2024 rules). Returns everything it finds: broken rules, and choices nobody has made yet
 // (`missing`). An empty list means the build is legal and complete.
-import { casterOf, entriesOf, finalScores, maxSpellLevel, skillProficiencies, totalLevel } from './calc.ts';
+import { casterOf, entriesOf, finalScores, maxSpellLevel, proficiencyBonus, skillProficiencies, skillsBeforeFeatPicks, totalLevel } from './calc.ts';
 import { ABILITIES, ABILITY_NAMES, ASI_FEAT, CLASSES, MAGIC_INITIATE, MAGIC_INITIATE_LISTS, PICK_GROUPS, POINT_BUY_COST, SKILLS, STANDARD_ARRAY, SUBCLASS_LEVEL } from './data.ts';
 import type { Ability, Build, Entry, FeatPick, Issue, Lookup, Scores } from './types.ts';
 
@@ -10,10 +10,10 @@ export interface CheckOptions {
 
 export const DEFAULT_OPTIONS: CheckOptions = { multiclassing: true };
 
-const sum = (o: Partial<Scores>) => ABILITIES.reduce((n, a) => n + (o[a] ?? 0), 0);
 const sortedValues = (o: Partial<Scores>) => ABILITIES.map((a) => o[a] ?? 0).filter((v) => v).sort().join();
 const skillName = (s: string) => s.replace(/-/g, ' ').replace(/^\w/, (c) => c.toUpperCase());
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const orList = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} or ${names.at(-1)}` : names.join(''));
 
 const meets = (scores: Scores, need: Partial<Scores>) => ABILITIES.every((a) => need[a] === undefined || scores[a] >= need[a]!);
 
@@ -65,7 +65,7 @@ function openMessages(open: Slot[], what: string, taken: Set<string>): string[] 
 	}
 	return [...groups.values()].map(([s, ...rest]) => {
 		const names = s.from?.filter((x) => !taken.has(x)).map(skillName);
-		const list = names ? `: ${names.length > 1 ? `${names.slice(0, -1).join(', ')} or ${names.at(-1)}` : names.join('')}` : '';
+		const list = names ? `: ${orList(names)}` : '';
 		return `Choose ${rest.length + 1} more ${what}${rest.length ? 's' : ''} for ${s.label}${list}.`;
 	});
 }
@@ -259,12 +259,8 @@ export function checkBuild(b: Build, lookup: Lookup, opts: CheckOptions = DEFAUL
 			if (kind && feat.featKind && feat.featKind !== kind) add('feat-kind', `${feat.name} is not ${kind === 'origin' ? 'an origin' : 'a Fighting Style'} feat.`, path);
 			if (taken.has(feat.id) && !feat.repeatable) add('feat-repeat', `${feat.name} is already taken.`, path);
 			taken.add(feat.id);
-			if (feat.id === ASI_FEAT) {
-				if (!['2', '1,1'].includes(sortedValues(f.asi ?? {}))) add('asi-shape', 'An ability score increase is +2 to one score or +1 to two.', path);
-			} else {
-				const most = feat.featKind === 'origin' || feat.featKind === 'fighting-style' ? 0 : 1;
-				if (sum(f.asi ?? {}) > most) add('half-feat', most ? `${feat.name} can add at most +1 to one score.` : `${feat.name} doesn't raise ability scores.`, path);
-			}
+			checkRaise(feat, f, path);
+			checkFeatChoices(feat, f, path);
 			for (const p of featPrereqProblems(feat, b, scores, lookup)) add(p.warning ? 'feat-prereq-confirm' : 'feat-prereq', `${feat.name}: ${p.message}`, path, p.warning ? 'warning' : 'error');
 		}
 		checkMagicInitiate();
@@ -274,6 +270,54 @@ export function checkBuild(b: Build, lookup: Lookup, opts: CheckOptions = DEFAUL
 			const cap = boon ? 30 : 20;
 			if (scores[a] > cap) add('score-cap', `${ABILITY_NAMES[a]} is ${scores[a]}; increases cannot raise it above ${cap}.`, `scores.${a}`);
 		}
+	}
+
+	/** The scores a feat raises. A feat without a kind and without `raises` may or may not raise one, so nothing is asked. */
+	function checkRaise(feat: Entry, f: FeatPick, path: string) {
+		const asi = f.asi ?? {};
+		const values = sortedValues(asi);
+		if (feat.id === ASI_FEAT) {
+			if (!values) missing('feat-asi', `${feat.name}: choose +2 to one score or +1 to two.`, path);
+			else if (!['2', '1,1'].includes(values)) add('asi-shape', 'An ability score increase is +2 to one score or +1 to two.', path);
+			return;
+		}
+		const fixed = !!sortedValues(feat.effects?.abilities ?? {});
+		if (fixed || feat.featKind === 'origin' || feat.featKind === 'fighting-style') {
+			if (values) add('half-feat', fixed ? `${feat.name} raises a fixed score, so there is none to choose.` : `${feat.name} doesn't raise ability scores.`, path);
+			return;
+		}
+		const names = feat.raises && orList(feat.raises.map((a) => ABILITY_NAMES[a]));
+		if (!values) {
+			if (feat.raises || feat.featKind) missing('feat-asi', `${feat.name}: choose +1 to ${names ?? 'one score'}.`, path);
+		} else if (values !== '1') add('half-feat', `${feat.name} can add at most +1 to one score.`, path);
+		else if (!feat.raises) {
+			if (feat.featKind === 'general') add('feat-raises-unknown', `${feat.name}: the library doesn't say which scores it can raise (DM to confirm).`, path, 'warning');
+		} else {
+			const raised = ABILITIES.find((a) => asi[a])!;
+			if (!feat.raises.includes(raised)) add('feat-asi-score', `${feat.name} can raise ${names}, not ${ABILITY_NAMES[raised]}.`, path);
+		}
+	}
+
+	/** The other choices inside a feat: a skill, spells, a weapon mastery, or something that's only written down. */
+	function checkFeatChoices(feat: Entry, f: FeatPick, path: string) {
+		const skills = feat.skillOrExpertise ?? [];
+		if (f.skill && !skills.includes(f.skill)) add('feat-skill', skills.length ? `${feat.name} gives ${orList(skills.map(skillName))}, not ${skillName(f.skill)}.` : `${feat.name} has no skill to choose.`, path);
+		if (!f.skill && skills.length) missing('feat-skill', `${feat.name}: choose ${orList(skills.map(skillName))}.`, path);
+
+		if (feat.spellChoice) {
+			const { count, level: spellLevel, schools, ritual } = feat.spellChoice;
+			const want = count === 'proficiency' ? proficiencyBonus(level) : count;
+			const what = [`level ${spellLevel}`, schools && orList(schools), ritual && 'ritual', 'spell'].filter(Boolean).join(' ');
+			const own = b.spells.filter((p) => p.grantedBy === feat.id);
+			for (const s of own.map((p) => lookup(p.spellId)))
+				if (s && (s.level !== spellLevel || (schools && !schools.includes(s.school ?? '')) || (ritual && !s.ritual))) add('feat-spells', `${feat.name}: ${s.name} is not a ${what}.`, path);
+			if (own.length < want) missing('feat-spells', `${feat.name}: choose ${plural(want - own.length, `more ${what}`)}.`, path);
+			if (own.length > want) add('feat-spells', `${feat.name} gives ${plural(want, what)}, not ${own.length}.`, path);
+		}
+
+		if (f.mastery && !feat.weaponMastery) add('feat-mastery', `${feat.name} has no weapon mastery to choose.`, path);
+		if (!f.mastery && feat.weaponMastery) missing('feat-mastery', `${feat.name}: choose 1 weapon mastery.`, path);
+		if (!f.detail && feat.asks) missing('feat-detail', `${feat.name}: fill in "${feat.asks}".`, path);
 	}
 
 	function checkMagicInitiate() {
@@ -306,10 +350,13 @@ export function checkBuild(b: Build, lookup: Lookup, opts: CheckOptions = DEFAUL
 		const known = skillProficiencies(b, lookup);
 		const skills = skillPicks(b, lookup);
 		for (const s of skills.unplaced) add('skill-source', `${skillName(s)}: no class, background or feature has a pick left that allows it.`, `skills.${s}`);
-		for (const m of openMessages(skills.open, 'skill', known)) missing('skill-missing', m, 'skills');
+		for (const m of openMessages(skills.open, 'skill', skillsBeforeFeatPicks(b, lookup))) missing('skill-missing', m, 'skills');
 
 		for (const s of b.expertise) if (!known.has(s)) add('expertise-without-proficiency', `Expertise in ${skillName(s)} needs proficiency in it first.`, `expertise.${s}`);
-		const expert = assign([...new Set(b.expertise)], b.classes.flatMap((c) => (CLASSES[c.classId]?.expertise ?? []).filter((x) => x.level <= c.level).flatMap((x) => slotsFor(CLASSES[c.classId].name, x))));
+		const expert = assign([...new Set(b.expertise)], [
+			...b.classes.flatMap((c) => (CLASSES[c.classId]?.expertise ?? []).filter((x) => x.level <= c.level).flatMap((x) => slotsFor(CLASSES[c.classId].name, x))),
+			...entriesOf(b, lookup).flatMap((e) => slotsFor(e.name, e.expertiseChoice))
+		]);
 		for (const s of expert.unplaced) add('expertise-source', `Expertise in ${skillName(s)}: no class feature has a pick left that allows it.`, `expertise.${s}`);
 		for (const m of openMessages(expert.open, 'expertise skill', new Set(b.expertise))) missing('expertise-missing', m, 'expertise');
 	}
