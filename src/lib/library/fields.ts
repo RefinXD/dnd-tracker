@@ -1,5 +1,5 @@
 // What each entry type is called and which fields it has. Shared by the form (browser) and its checks (server).
-import type { Entry } from '../rules/types.ts';
+import type { ArmorKind, Entry } from '../rules/types.ts';
 
 export type EntryType = Entry['type'];
 
@@ -38,6 +38,7 @@ export type FieldGroup =
 	| 'effects'
 	| 'caster'
 	| 'item' // category, cost, weight
+	| 'gear' // what it is as a weapon, armor or shield
 	| 'magic' // rarity, attunement
 	| 'option'; // class option: its kind, what it needs, what the DM checks
 
@@ -52,8 +53,8 @@ export const FIELDS: Partial<Record<EntryType, FieldGroup[]>> = {
 	species: ['speed', 'originFeats', 'spells', 'skillChoice', 'effects'],
 	lineage: ['parentSpecies', 'spells', 'effects'],
 	background: ['background', 'skillChoice', 'effects'],
-	'magic-item': ['item', 'magic', 'effects'],
-	equipment: ['item']
+	'magic-item': ['item', 'gear', 'magic', 'effects'],
+	equipment: ['item', 'gear']
 };
 export const ADDABLE = Object.keys(FIELDS) as EntryType[];
 
@@ -65,6 +66,10 @@ export const FEAT_KINDS: Record<NonNullable<Entry['featKind']>, string> = { orig
 export const OPTION_CLASS: Record<NonNullable<Entry['group']>, string> = { invocation: 'warlock', metamagic: 'sorcerer' };
 /** How many spells a feat can let the player pick. */
 export const SPELL_PICKS = ['1', '2', '3', '4', '5', '6', 'proficiency'];
+export const WEAPON_KINDS = { simple: 'Simple', martial: 'Martial' };
+export const WEAPON_PROPERTIES = ['ammunition', 'finesse', 'heavy', 'light', 'loading', 'reach', 'thrown', 'two-handed', 'versatile'];
+export const MASTERIES = ['Cleave', 'Graze', 'Nick', 'Push', 'Sap', 'Slow', 'Topple', 'Vex'];
+export const ARMOR_KINDS: Record<ArmorKind, string> = { light: 'Light armor', medium: 'Medium armor', heavy: 'Heavy armor', shield: 'Shields' };
 export const RARITIES = ['Common', 'Uncommon', 'Rare', 'Very Rare', 'Legendary', 'Artifact', 'Varies'];
 
 export const ordinal = (n: number) => `${n}${['th', 'st', 'nd', 'rd'][n % 100 > 10 && n % 100 < 14 ? 0 : n % 10] ?? 'th'}`;

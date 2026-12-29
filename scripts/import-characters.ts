@@ -7,6 +7,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import { db, schema } from '../src/lib/server/db/index.ts';
 import { CAMPAIGN_ID, loadContent } from '../src/lib/server/content.ts';
 import { remapIds, reviewBuild } from '../src/lib/server/party/core.ts';
+import { readItems } from '../src/lib/server/party/read-items.ts';
 import { saveDraft, type ImportedCharacter } from '../src/lib/server/party/store.ts';
 import { entryIdsIn } from '../src/lib/server/library/core.ts';
 import type { EntryData } from '../src/lib/server/db/schema.ts';
@@ -45,13 +46,14 @@ function main() {
 				console.log(`Library: added ${e.name}.`);
 			}
 		}
-		const { lookup } = loadContent();
+		const { lookup, catalog } = loadContent();
+		const content = { lookup, catalog: catalog() };
 		for (const raw of input.characters) {
 			const c = remapIds(raw, ids);
 			const wanted = [...entryIdsIn(c.build)].filter((id) => !lookup(id));
 			if (wanted.length) throw new Error(`${c.build.name} uses entries the library doesn't have: ${wanted.join(', ')}. Nothing was imported.`);
 			const result = saveDraft(CAMPAIGN_ID, c);
-			const r = reviewBuild(c.build, lookup, c.imported);
+			const r = reviewBuild(c.build, lookup, c.imported, readItems(c.equipment, c.build, content).items);
 			console.log(`${c.build.name}: ${result}${result.startsWith('already') ? ', left alone' : `. ${r.differences.length} different, ${r.toSettle.length} to settle, ${r.problems.length} rule problems`}.`);
 		}
 	});

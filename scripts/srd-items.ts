@@ -9,6 +9,7 @@ export interface OpenItem {
 	properties?: Ref[];
 	mastery?: Ref;
 	armor_class?: { base?: number; dex_bonus?: boolean; max_bonus?: number };
+	str_minimum?: number;
 }
 
 export function weaponOf(x: OpenItem): Weapon | undefined {
@@ -18,9 +19,11 @@ export function weaponOf(x: OpenItem): Weapon | undefined {
 	return { kind: kind[1] as Weapon['kind'], ranged: kind[2] === 'ranged', properties: (x.properties ?? []).map((p) => p.name.toLowerCase()), mastery: x.mastery.name };
 }
 
-/** Shields are left out: a build has them as a tick beside its armor. */
+export const isShield = (x: OpenItem) => x.equipment_categories.some((c) => c.index === 'shields');
+
+/** Shields are left out: they only add to armor class. */
 export function armorOf(x: OpenItem): Armor | undefined {
 	const ac = x.armor_class;
-	if (!ac?.base || x.equipment_categories.some((c) => c.index === 'shields')) return undefined;
-	return { base: ac.base, dexCap: ac.dex_bonus ? (ac.max_bonus ?? null) : 0 };
+	if (!ac?.base || isShield(x)) return undefined;
+	return { base: ac.base, dexCap: ac.dex_bonus ? (ac.max_bonus ?? null) : 0, ...(x.str_minimum ? { strength: x.str_minimum } : {}) };
 }

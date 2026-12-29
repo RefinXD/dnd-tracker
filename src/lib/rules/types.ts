@@ -44,13 +44,28 @@ export interface OptionPick {
 export interface Armor {
 	base: number; // e.g. 16 for chain mail
 	dexCap: number | null; // null = full Dex, 2 = medium, 0 = heavy
+	strength?: number; // a lower Strength costs 10 feet of speed
 }
+
+/** What a character can be trained with. */
+export type ArmorKind = 'light' | 'medium' | 'heavy' | 'shield';
 
 export interface Weapon {
 	kind: 'simple' | 'martial';
 	ranged: boolean;
 	properties: string[]; // lower case, such as 'finesse' and 'two-handed'
 	mastery: string; // its mastery property, such as 'Sap'
+}
+
+/** Something a character carries. The list is kept beside the build, never in it. */
+export interface Item {
+	id: string;
+	entryId?: string; // its library entry; without one it's only a name
+	name: string;
+	count: number;
+	inUse?: boolean; // armor and shields: worn; weapons: in use
+	bonus?: 1 | 2 | 3; // weapons, armor and shields
+	actsAs?: string; // the weapon, armor or shield a magic item is, by entry id
 }
 
 export interface Bonuses {
@@ -85,11 +100,17 @@ export interface Build {
 	expertise: string[];
 	options: OptionPick[];
 	spells: SpellPick[];
-	armor?: Armor;
+	armor?: Armor; // what the import said is worn. Sheets go by the equipment list, see `wear`
 	shield?: boolean;
-	acOverride?: number; // the AC the DM confirmed; shown instead of the hint
 	bonuses?: Bonuses;
 	allowed?: Allowed[];
+}
+
+/** A build with what is worn now put on, as `wear` gives it. Only for calculating: it's never saved. */
+export interface Worn extends Build {
+	armorName?: string;
+	armorBonus?: number; // from the item, on top of `armor.base`
+	shieldBonus?: number;
 }
 
 /** Skill picks an entry offers. Without `from`, any skill. */
@@ -148,8 +169,9 @@ export interface Entry {
 	group?: 'invocation' | 'metamagic'; // class option
 	needs?: string; // class option: entry id of another option
 	reminder?: string; // class option: a prerequisite the DM checks
-	weapon?: Weapon; // equipment
-	armor?: Armor; // equipment
+	weapon?: Weapon; // equipment, magic item
+	armor?: Armor; // equipment, magic item
+	shield?: boolean; // equipment, magic item
 	spells?: GrantedSpell[]; // always prepared, by class level (subclass) or character level (everything else)
 	effects?: Effects;
 }
@@ -174,6 +196,10 @@ export interface Effects {
 	caster?: CasterKind; // for subclasses like Eldritch Knight ('third')
 	castAbility?: Ability;
 	ac?: number;
+	acInArmor?: number; // only while wearing armor (Defense)
+	mediumDexCap?: number; // the most Dexterity that counts in medium armor (Medium Armor Master)
+	training?: ArmorKind[];
+	martial?: boolean; // proficiency with all martial weapons
 	unarmoredAbility?: Ability; // subclass: without armor, AC is 10 + Dexterity + this
 	initiative?: number;
 	initiativeProficiency?: boolean; // Alert

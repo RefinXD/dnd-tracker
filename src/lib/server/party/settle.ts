@@ -2,7 +2,7 @@
 // fields check the answers, so nothing outside them can change. Pure functions, tested in ./settle.test.ts.
 import {
 	ABILITIES, ABILITY_NAMES, CLASSES, MAGIC_INITIATE, MAGIC_INITIATE_LISTS, SKILLS, SUBCLASS_LEVEL,
-	casterOf, checkBuild, computeSheet, grantedSpells, maxSpellLevel, skillPicks, skillProficiencies, spellCounts
+	casterOf, checkBuild, grantedSpells, maxSpellLevel, skillPicks, skillProficiencies, spellCounts
 } from '../../rules/index.ts';
 import type { Build, FeatPick, Scores, SpellPick } from '../../rules/types.ts';
 import {
@@ -245,7 +245,5 @@ export function applyAnswers(before: Build, now: Build, form: Record<string, str
 		b.skills = b.skills.filter((s) => !lost.includes(s));
 	}
 
-	// The confirmed armor class came from the imported sheet. It moves along only if the calculation gave the same.
-	if (before.acOverride !== undefined && computeSheet(before, lookup).acHint === before.acOverride) b.acOverride = computeSheet(b, lookup).acHint;
 	return { ok: true, build: b };
 }

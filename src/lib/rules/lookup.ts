@@ -13,7 +13,7 @@ export function makeLookup(entries: Entry[]): Lookup {
 	for (const e of entries) {
 		found.set(e.id, e);
 		if (e.type === 'class-option' && e.group) found.set(optionKey(e.group, e.name), e);
-		if (e.weapon) found.set(optionKey('weapon-mastery', e.name), e);
+		if (e.weapon && e.type === 'equipment') found.set(optionKey('weapon-mastery', e.name), e);
 	}
 	return (id) => found.get(id) ?? (id.startsWith('option:') ? found.get(withoutDetail(id)) : undefined);
 }

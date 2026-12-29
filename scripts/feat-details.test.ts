@@ -68,3 +68,33 @@ test('a feat with a fixed increase gets no scores to choose from', () => {
 	refuses([{ name: 'Swift Foot', data: { raises: ['dex'] } }], /Swift Foot: .*fixed increase/);
 	assert.equal(fillFeats(library, [{ name: 'Swift Foot', data: { skillOrExpertise: ['stealth'] } }]).changes.length, 1);
 });
+
+test('effects are added next to what is already filled in', () => {
+	const input = [
+		{ name: 'Iron Grip', data: { effects: { training: ['heavy'] } } },
+		{ name: 'Swift Foot', data: { effects: { mediumDexCap: 3, martial: true } } }
+	];
+	const first = fillFeats(library, input);
+	assert.deepEqual(first, {
+		changes: [
+			{ id: 'hb-iron-grip', data: { featKind: 'general', prereq: { minLevel: 4 }, raises: ['str'], effects: { training: ['heavy'] } } },
+			{ id: 'hb-swift-foot', data: { effects: { abilities: { dex: 1 }, mediumDexCap: 3, martial: true } } }
+		],
+		kept: [],
+		leftAlone: 0
+	});
+	const again = fillFeats(library.map((f) => ({ ...f, data: first.changes.find((c) => c.id === f.id)?.data ?? f.data })), input);
+	assert.deepEqual(again, { changes: [], kept: ['Iron Grip: effects.training', 'Swift Foot: effects.mediumDexCap, effects.martial'], leftAlone: 2 });
+});
+
+test('an effect that is already set stays', () => {
+	const feats = [feat('Old Hand', { effects: { mediumDexCap: 4 } })];
+	assert.deepEqual(fillFeats(feats, [{ name: 'Old Hand', data: { effects: { mediumDexCap: 3 } } }]), { changes: [], kept: ['Old Hand: effects.mediumDexCap (the file says something else)'], leftAlone: 1 });
+});
+
+test('effects a feat can not have are refused', () => {
+	refuses([{ name: 'Moon Reader', data: { effects: { training: ['plate'] } } }], /Moon Reader: .*pick from the list/);
+	refuses([{ name: 'Moon Reader', data: { effects: { trainning: ['heavy'] } } }], /Moon Reader: effects isn't written/);
+	refuses([{ name: 'Moon Reader', data: { effects: {} } }], /Moon Reader: effects isn't written/);
+	refuses([{ name: 'Iron Grip', data: { effects: { abilities: { str: 1 } } } }], /Iron Grip: .*scores to choose from/);
+});

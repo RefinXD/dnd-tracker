@@ -3,6 +3,7 @@
 	import { enhance } from '$app/forms';
 	import Mark, { PROFICIENCY, type Proficiency } from '#lib/characters/Mark.svelte';
 	import DraftTips from '#lib/characters/DraftTips.svelte';
+	import EquipmentList from '#lib/characters/EquipmentList.svelte';
 	import SettleForm from '#lib/characters/SettleForm.svelte';
 	import SpellLink from '#lib/library/SpellLink.svelte';
 	import SpellPanel from '#lib/library/SpellPanel.svelte';
@@ -21,12 +22,6 @@
 	const marks = $derived.by(() => {
 		const used = data.pending ? [] : Object.values(data.sheet.skills).map(skillMark);
 		return (['none', 'half', 'full', 'expert'] as const).filter((m) => used.includes(m));
-	});
-	const acSource = $derived.by(() => {
-		if (data.pending) return '';
-		if (!data.sheet.acConfirmed) return 'Armor class is calculated. The DM still has to confirm it.';
-		if (!data.draft) return 'Armor class is confirmed by the DM.';
-		return data.draft.changes?.numbers.some((n) => n.label === 'Armor class') ? 'Armor class is calculated from the new choices.' : `Armor class is from ${data.importedFrom}.`;
 	});
 	const counted = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
@@ -190,7 +185,7 @@
 			<div><dt>Passive Insight</dt><dd>{s.passive.insight}</dd></div>
 			<div><dt>Passive Investigation</dt><dd>{s.passive.investigation}</dd></div>
 		</dl>
-		<p class="mut small">{acSource}</p>
+		<p class="mut small">Armor class: {data.acLine}</p>
 	</section>
 
 	<div class="cols">
@@ -254,10 +249,11 @@
 				</dl>
 			{/if}
 
-			{#if data.equipment || data.notes}
-				<h2>Equipment and notes</h2>
-				{#if data.equipment}<p class="pre">{data.equipment}</p>{/if}
-				{#if data.notes}<p class="pre mut">{data.notes}</p>{/if}
+			<EquipmentList equipment={data.equipment} draft={!!data.draft} problem={form && 'itemProblem' in form ? (form.itemProblem ?? '') : ''} done={form && 'itemDone' in form ? (form.itemDone ?? '') : ''} />
+
+			{#if data.notes}
+				<h2>Notes</h2>
+				<p class="pre mut">{data.notes}</p>
 			{/if}
 		</section>
 	</div>
@@ -384,7 +380,6 @@
 	.spells li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; align-items: baseline; padding: 4px 0; border-bottom: 1px solid var(--line); }
 	.slots { display: flex; flex-wrap: wrap; gap: 16px 40px; margin-top: 8px; }
 	.pre { white-space: pre-wrap; }
-	.pre + .pre { margin-top: 16px; }
 
 	@media (max-width: 700px) {
 		.abil { grid-template-columns: repeat(3, minmax(0, 1fr)); }

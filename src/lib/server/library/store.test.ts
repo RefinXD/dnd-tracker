@@ -71,3 +71,11 @@ test('an unused option can be deleted, and the form can look one up', () => {
 	assert.deepEqual(removeEntry(C, 'hb-moon-pact'), { ok: true });
 	assert.equal(finder(C)('hb-moon-pact'), undefined);
 });
+
+test('what a character carries is in use, also as the weapon a magic item acts as', () => {
+	for (const id of ['hb-blade', 'hb-rope', 'hb-staff', 'hb-lamp']) entry(id, id === 'hb-staff' ? 'magic-item' : 'equipment', id, {});
+	const items = [{ id: '1', entryId: 'hb-staff', name: 'Staff', count: 1, actsAs: 'hb-blade' }, { id: '2', entryId: 'hb-rope', name: 'Rope', count: 1 }];
+	db.insert(schema.characters).values({ id: 'a', campaignId: C, name: 'Ash', build: build({}), items }).run();
+	for (const id of ['hb-blade', 'hb-rope', 'hb-staff']) assert.deepEqual(removeEntry(C, id), { ok: false, uses: ['Ash'] });
+	assert.deepEqual(removeEntry(C, 'hb-lamp'), { ok: true });
+});

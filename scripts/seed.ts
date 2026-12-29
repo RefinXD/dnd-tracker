@@ -15,7 +15,7 @@ import { CLASSES, SKILLS, SUBCLASS_LEVEL } from '../src/lib/rules/data.ts';
 import type { Ability, Build, Entry, GrantedSpell, Scores } from '../src/lib/rules/types.ts';
 import { SRD_SPELL_TAGS } from './spell-tags.ts';
 import { CLASS_OPTIONS, FEAT_DATA, LINEAGE_DATA, SPECIES_DATA, SUBCLASS_DATA } from './srd-2024.ts';
-import { armorOf, weaponOf } from './srd-items.ts';
+import { armorOf, isShield, weaponOf } from './srd-items.ts';
 
 const CANDIDATE_BASES = [
 	process.env.SRD_BASE_URL,
@@ -252,7 +252,8 @@ function itemRows(equipment: any[], magicItems: any[]): Row[] {
 				cost: x.cost ? `${x.cost.quantity} ${x.cost.unit}` : undefined,
 				weight: x.weight ? `${x.weight} lb.` : undefined,
 				weapon: weaponOf(x),
-				armor: armorOf(x)
+				armor: armorOf(x),
+				shield: isShield(x) || undefined
 			},
 			description: text(facts, x.description)
 		});
@@ -336,7 +337,7 @@ async function main() {
 		const existing = db.select().from(schema.characters).where(eq(schema.characters.isSample, true)).get();
 		if (!existing) {
 			db.insert(schema.characters)
-				.values({ id: crypto.randomUUID(), campaignId: CAMPAIGN_ID, name: sampleBuild.name, build: sampleBuild, isSample: true, notes: 'Sample character to show the sheet. Delete it once real characters exist.' })
+				.values({ id: crypto.randomUUID(), campaignId: CAMPAIGN_ID, name: sampleBuild.name, build: sampleBuild, isSample: true, items: [], notes: 'Sample character to show the sheet. Delete it once real characters exist.' })
 				.run();
 			console.log('Added one sample character.');
 		}

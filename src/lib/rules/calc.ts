@@ -1,6 +1,6 @@
 // Derived numbers. Pure functions of a Build plus the content lookup.
-import { ABILITIES, CLASSES, FULL_SLOTS, ORDER_SKILLS, PACT_SLOTS, SKILLS } from './data.ts';
-import type { Ability, Build, CasterKind, Effects, Entry, Lookup, Scores } from './types.ts';
+import { ABILITIES, ABILITY_NAMES, CLASSES, FULL_SLOTS, ORDER_SKILLS, ORDER_TRAINING, PACT_SLOTS, SKILLS } from './data.ts';
+import type { Ability, ArmorKind, Build, CasterKind, Effects, Entry, Lookup, Scores, Worn } from './types.ts';
 
 export const mod = (score: number) => Math.floor((score - 10) / 2);
 export const totalLevel = (b: Build) => b.classes.reduce((n, c) => n + c.level, 0);
@@ -129,21 +129,54 @@ export interface Sheet {
 	initiative: number;
 	speed?: number; // left out when the species has no speed recorded
 	hp: number;
-	acHint: number;
 	ac: number;
-	acConfirmed: boolean;
 	casting: { classId: string; ability: Ability; saveDc: number; attack: number; maxSpellLevel: number }[];
 	slots: Slots;
 }
 
-/** The best of the ways this character adds an ability to AC while wearing no armor. */
-function unarmoredBonus(b: Build, mods: Scores, lookup: Lookup): number {
-	const ways = b.classes.flatMap((c) => {
+export function trainedArmor(b: Build, lookup: Lookup): Set<ArmorKind> {
+	return new Set([
+		...b.classes.flatMap((c, i) => CLASSES[c.classId]?.[i ? 'multiclassArmor' : 'armor'] ?? []),
+		...b.options.flatMap((o) => ORDER_TRAINING[o.name] ?? []),
+		...entryEffects(b, lookup).flatMap((e) => e.training ?? [])
+	]);
+}
+
+/** The abilities this character can add to armor class while wearing no armor. Only one of them counts. */
+function unarmoredAbilities(b: Build, lookup: Lookup): Ability[] {
+	return b.classes.flatMap((c) => {
 		const own = CLASSES[c.classId]?.unarmored;
 		const sub = c.subclassId ? lookup(c.subclassId)?.effects?.unarmoredAbility : undefined;
-		return [...(own && (own.shield || !b.shield) ? [mods[own.ability]] : []), ...(sub ? [mods[sub]] : [])];
+		return [...(own && (own.shield || !b.shield) ? [own.ability] : []), ...(sub ? [sub] : [])];
 	});
-	return Math.max(0, ...ways);
+}
+
+export const modsOf = (scores: Scores) => Object.fromEntries(ABILITIES.map((a) => [a, mod(scores[a])])) as Scores;
+
+export interface AcPart {
+	what: string;
+	n: number;
+	plus?: number; // the bonus of the armor or shield itself
+}
+
+/** What armor class is made of. All the numbers together are the armor class. */
+export function acParts(b: Worn, mods: Scores, lookup: Lookup): AcPart[] {
+	const entries = entriesOf(b, lookup);
+	const parts: AcPart[] = [];
+	if (b.armor) {
+		const { base, dexCap } = b.armor;
+		parts.push({ what: b.armorName ?? 'armor', n: base, plus: b.armorBonus });
+		const most = dexCap && Math.max(dexCap, ...entries.map((e) => e.effects?.mediumDexCap ?? 0));
+		if (dexCap !== 0) parts.push({ what: ABILITY_NAMES.dex, n: Math.min(most ?? Infinity, mods.dex) }); // heavy armor ignores low Dexterity too
+	} else {
+		const best = unarmoredAbilities(b, lookup).sort((x, y) => mods[y] - mods[x])[0];
+		parts.push({ what: 'no armor', n: 10 }, { what: ABILITY_NAMES.dex, n: mods.dex });
+		if (best) parts.push({ what: ABILITY_NAMES[best], n: Math.max(0, mods[best]) });
+	}
+	if (b.shield && trainedArmor(b, lookup).has('shield')) parts.push({ what: 'shield', n: 2, plus: b.shieldBonus });
+	for (const { name, effects } of entries) parts.push({ what: name, n: (effects?.ac ?? 0) + (b.armor ? (effects?.acInArmor ?? 0) : 0) });
+	parts.push({ what: 'other bonus', n: b.bonuses?.ac ?? 0 });
+	return parts.filter((p) => p.n || p.plus);
 }
 
 export interface Granted {
@@ -171,11 +204,12 @@ export function grantedSpells(b: Build, lookup: Lookup): Granted[] {
 	return out;
 }
 
-export function computeSheet(b: Build, lookup: Lookup): Sheet {
+/** The numbers on the sheet. Give it the build as `wear` returns it, or armor class and speed go by the import. */
+export function computeSheet(b: Worn, lookup: Lookup): Sheet {
 	const level = totalLevel(b);
 	const prof = proficiencyBonus(level);
 	const scores = finalScores(b, lookup);
-	const mods = Object.fromEntries(ABILITIES.map((a) => [a, mod(scores[a])])) as Scores;
+	const mods = modsOf(scores);
 
 	const effects = entryEffects(b, lookup);
 
@@ -209,15 +243,13 @@ export function computeSheet(b: Build, lookup: Lookup): Sheet {
 		investigation: 10 + skills.investigation.bonus + passiveBonus('investigation')
 	};
 
-	const ac = b.armor ? b.armor.base + (b.armor.dexCap === null ? mods.dex : Math.min(b.armor.dexCap, mods.dex)) : 10 + mods.dex + unarmoredBonus(b, mods, lookup);
-	const acHint = ac + (b.shield ? 2 : 0) + (b.bonuses?.ac ?? 0) + total(effects, (x) => x.ac);
-
 	const baseSpeed = lookup(b.speciesId)?.speed;
 	const classSpeed = b.classes.reduce((n, c) => {
 		const s = CLASSES[c.classId]?.speed;
 		const stopped = s?.needs === 'no-armor' ? b.armor || b.shield : b.armor?.dexCap === 0;
 		return n + (s && !stopped ? (s.bonus[c.level - 1] ?? 0) : 0);
 	}, 0);
+	const tooHeavy = scores.str < (b.armor?.strength ?? 0) ? 10 : 0;
 
 	const casting = b.classes.flatMap((c) => {
 		const k = casterOf(c.classId, c.subclassId, lookup);
@@ -235,11 +267,9 @@ export function computeSheet(b: Build, lookup: Lookup): Sheet {
 		skills,
 		passive,
 		initiative: mods.dex + (effects.some((x) => x.initiativeProficiency) ? prof : 0) + (b.bonuses?.initiative ?? 0) + total(effects, (x) => x.initiative),
-		speed: baseSpeed === undefined ? undefined : baseSpeed + classSpeed + total(effects, (x) => x.speed),
+		speed: baseSpeed === undefined ? undefined : baseSpeed + classSpeed - tooHeavy + total(effects, (x) => x.speed),
 		hp: maxHp(b, scores, lookup),
-		acHint,
-		ac: b.acOverride ?? acHint,
-		acConfirmed: b.acOverride !== undefined,
+		ac: acParts(b, mods, lookup).reduce((n, p) => n + p.n + (p.plus ?? 0), 0),
 		casting,
 		slots: spellSlots(b, lookup)
 	};

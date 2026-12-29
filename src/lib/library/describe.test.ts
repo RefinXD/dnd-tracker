@@ -37,3 +37,17 @@ test('a class option says what it needs', () => {
 	]);
 	assert.equal(shortLine({ type: 'class-option', data: data({ group: 'metamagic', classes: ['sorcerer'] }) }), 'Metamagic option · Sorcerer');
 });
+
+test('weapons, armor and shields', () => {
+	const line = (d: Partial<Entry>) => facts({ type: 'equipment', data: data(d) }, nameOf);
+	assert.deepEqual(line({ weapon: { kind: 'martial', ranged: true, properties: ['heavy', 'two-handed'], mastery: 'Slow' } }), [['Weapon', 'Martial, ranged, heavy, two-handed, mastery Slow']]);
+	assert.deepEqual(line({ armor: { base: 16, dexCap: 0, strength: 13 } }), [['Armor', 'Heavy, armor class 16, needs Strength 13']]);
+	assert.deepEqual(line({ armor: { base: 14, dexCap: 2 } }), [['Armor', 'Medium, armor class 14 + Dexterity (at most 2)']]);
+	assert.deepEqual(line({ armor: { base: 11, dexCap: null } }), [['Armor', 'Light, armor class 11 + Dexterity']]);
+	assert.deepEqual(line({ shield: true }), [['Armor', 'Shield, armor class +2']]);
+});
+
+test('what a feat does for armor and weapons', () => {
+	const e = { type: 'feat' as const, data: data({ effects: { acInArmor: 1, mediumDexCap: 3, training: ['medium', 'shield'], martial: true } }) };
+	assert.deepEqual(facts(e, nameOf), [['Bonuses', 'AC +1 while wearing armor, up to 3 Dexterity in medium armor'], ['Proficiencies', 'medium armor, shields, martial weapons']]);
+});

@@ -1,7 +1,7 @@
 // Reviewing an imported character: does the sheet match the one it came from, what is still open, and what breaks the
 // rules. Pure functions, tested in ./party.test.ts; the database side is in ./store.ts.
-import { checkBuild, computeSheet, problems, toSettle, type Sheet } from '../../rules/index.ts';
-import type { Allowed, Build, Issue, Lookup } from '../../rules/types.ts';
+import { checkBuild, computeSheet, problems, toSettle, wear, type Sheet } from '../../rules/index.ts';
+import type { Allowed, Build, Issue, Item, Lookup } from '../../rules/types.ts';
 import { numberPairs, type SheetNumbers } from '../../builder/changes.ts';
 import type { Imported } from '../db/schema.ts';
 
@@ -19,11 +19,13 @@ export interface Review {
 	canAccept: boolean;
 }
 
-export function reviewBuild(b: Build, lookup: Lookup, imported?: Imported | null): Review {
-	const sheet = computeSheet(b, lookup);
+/** `items` is the character's equipment list: the sheet and the comparison go by what is worn now. */
+export function reviewBuild(b: Build, lookup: Lookup, imported?: Imported | null, items: Item[] | null = null): Review {
+	const sheetOf = (build: Build) => computeSheet(wear(build, items, lookup), lookup);
+	const sheet = sheetOf(b);
 	const issues = checkBuild(b, lookup);
 	// What the player answered since doesn't count as a difference: the build as it was imported is compared.
-	const compared = imported ? compareNumbers(imported.numbers, imported.before ? computeSheet(imported.before, lookup) : sheet, imported.from) : [];
+	const compared = imported ? compareNumbers(imported.numbers, imported.before ? sheetOf(imported.before) : sheet, imported.from) : [];
 	for (const i of compared) i.allowed = b.allowed?.find((x) => same(x, i))?.reason;
 	const differences = compared.filter((i) => !i.allowed);
 	const broken = problems(issues);

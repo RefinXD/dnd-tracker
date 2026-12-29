@@ -2,11 +2,13 @@ import { error, fail } from '@sveltejs/kit';
 import { requireUser } from '#lib/server/auth/guard.ts';
 import { hiddenHelp, setHidden } from '#lib/server/auth/store.ts';
 import { loadContent } from '#lib/server/content.ts';
-import { describeBuild } from '#lib/server/describe-build.ts';
+import { describeBuild, describeItems } from '#lib/server/describe-build.ts';
 import { allow, disallow, readReason, reviewBuild } from '#lib/server/party/core.ts';
 import { buildChanges } from '#lib/builder/changes.ts';
+import { acLine, gearReminders, wear } from '#lib/rules/index.ts';
+import { changeItem, itemChangeFrom, itemChoices, setAcBonus } from '#lib/server/party/equipment.ts';
 import { openPoints } from '#lib/server/party/settle.ts';
-import { acceptDraft, canSee, changeBuild, getCharacter, members, returnDraft, saveAnswers, sendToPlayer, setOwner, submitDraft, takeBack, versionOf } from '#lib/server/party/store.ts';
+import { acceptDraft, canManage, canSee, changeBuild, getCharacter, members, returnDraft, saveAnswers, sendToPlayer, setOwner, submitDraft, takeBack, versionOf } from '#lib/server/party/store.ts';
 import { formValues } from '#lib/server/library/core.ts';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -24,19 +26,37 @@ function findAsDm(locals: App.Locals, id: string) {
 	return found;
 }
 
-export const load = (({ locals, params }) => {
-	const { me, dm, character: c, owner, draft, state, holder, dmNote, imported } = find(locals, params.id);
+export const load = (({ locals, params, url }) => {
+	const found = find(locals, params.id);
+	const { me, dm, character: c, owner, draft, state, holder, dmNote, imported } = found;
 	const build = c.build ?? draft;
 	if (!build) return { name: c.name, pending: true as const };
 
 	const content = loadContent(me.campaignId);
-	const { sheet, ...review } = reviewBuild(build, content.lookup, imported);
+	const { lookup } = content;
+	const { sheet, ...review } = reviewBuild(build, lookup, imported, c.items);
+	const canEdit = canManage(me, found) && !!c.items;
+	const search = canEdit ? (url.searchParams.get('find') ?? '').trim().slice(0, 100) : '';
 	return {
 		pending: false as const,
 		name: c.name,
 		isSample: c.isSample,
 		notes: c.notes,
-		equipment: c.equipment,
+		equipment: {
+			text: c.equipment,
+			items: c.items && describeItems(c.items, build, lookup),
+			canEdit,
+			search,
+			found: itemChoices(me.campaignId, search),
+			// What a magic item can count as.
+			gear: canEdit && c.items?.some((i) => lookup(i.entryId ?? '')?.type === 'magic-item')
+				? content.catalog().filter((e) => e.type === 'equipment' && (e.weapon || e.armor || e.shield)).map((e) => ({ id: e.id, name: e.name, weapon: !!e.weapon })).sort((x, y) => x.name.localeCompare(y.name))
+				: [],
+			acBonus: dm && canEdit ? (build.bonuses?.ac ?? 0) : null,
+			acChange: c.acChange && { on: new Date(c.acChange.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' }), text: c.acChange.text },
+			reminders: gearReminders(build, c.items, lookup).map((i) => i.message)
+		},
+		acLine: acLine(build, c.items, lookup),
 		owner,
 		draft: draft && {
 			state,
@@ -44,8 +64,8 @@ export const load = (({ locals, params }) => {
 			dmNote,
 			playerNote: imported?.playerNote ?? '',
 			version: versionOf(draft),
-			sections: !dm && holder === 'player' && imported?.before ? openPoints(imported.before, draft, { lookup: content.lookup, catalog: content.catalog() }) : [],
-			changes: imported?.before ? buildChanges(imported.before, draft, content.lookup) : null
+			sections: !dm && holder === 'player' && imported?.before ? openPoints(imported.before, draft, { lookup, catalog: content.catalog() }) : [],
+			changes: imported?.before ? buildChanges(wear(imported.before, c.items, lookup), wear(draft, c.items, lookup), lookup) : null
 		},
 		dm,
 		tipsHidden: hiddenHelp(me.id).includes('tips'),
@@ -73,7 +93,7 @@ export const actions = {
 		const reason = readReason(form.get('reason'));
 		const build = character.build ?? draft;
 		if (!reason) return fail(400, { problem: 'Write a short reason, at most 300 characters.' });
-		const r = build && reviewBuild(build, loadContent(me.campaignId).lookup, imported);
+		const r = build && reviewBuild(build, loadContent(me.campaignId).lookup, imported, character.items);
 		const issue = r && [...r.differences, ...r.problems].find((i) => i.code === form.get('code') && i.message === form.get('message'));
 		if (!issue) return fail(400, { problem: 'That has changed since the page loaded. Look at the list again.' });
 		changeBuild(me.campaignId, params.id, (b) => allow(b, issue, reason));
@@ -121,6 +141,21 @@ export const actions = {
 		if (!note) return fail(400, { problem: 'Write what the player should change, at most 1,000 characters.' });
 		if (!returnDraft(me.campaignId, params.id, note)) return fail(400, { problem: "There's nothing to return. Reload the page." });
 		return { done: 'Returned to the player with your note.' };
+	},
+
+	// The equipment list. Who may change it is checked where it's saved.
+	item: async ({ locals, params, request }) => {
+		const { me } = find(locals, params.id);
+		const change = itemChangeFrom(formValues(await request.formData()));
+		if (!change) return fail(400, { itemProblem: "That didn't work. Reload the page and try again." });
+		const result = changeItem(me, params.id, change);
+		return result.ok ? { itemDone: result.message ?? '' } : fail(400, { itemProblem: result.message });
+	},
+	acBonus: async ({ locals, params, request }) => {
+		const { me } = find(locals, params.id);
+		const bonus = String((await request.formData()).get('bonus') ?? '').trim();
+		const result = setAcBonus(me, params.id, bonus ? Number(bonus) : 0);
+		return result.ok ? { itemDone: result.message ?? '' } : fail(400, { itemProblem: result.message });
 	},
 
 	tips: async ({ locals, request }) => {

@@ -43,6 +43,7 @@ export const LINEAGE_DATA: Record<string, EntryData> = {
 
 export const FEAT_DATA: Record<string, EntryData> = {
 	alert: { effects: { initiativeProficiency: true } },
+	defense: { effects: { acInArmor: 1 } },
 	'boon-of-irresistible-offense': { raises: ['str', 'dex'] },
 	'boon-of-spell-recall': { raises: ['int', 'wis', 'cha'] },
 	grappler: { raises: ['str', 'dex'] },
