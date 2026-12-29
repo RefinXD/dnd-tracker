@@ -1,5 +1,5 @@
-// What is different between two builds, in words. Pure functions that also run in the browser, tested in
-// ../server/party/settle.test.ts.
+// Comparing two builds or two sheets. Kept free of the server and the database, so a page can use it too.
+// Tested in ../server/party/settle.test.ts and party.test.ts.
 import { ABILITIES, ABILITY_NAMES, CLASSES, MAGIC_INITIATE, computeSheet, type Sheet } from '../rules/index.ts';
 import type { Build, Lookup, Scores, SpellPick } from '../rules/types.ts';
 import { signed, skillName } from '../library/fields.ts';

@@ -1,5 +1,5 @@
-// What a player can pick, and the names it goes by. Pure functions that also run in the browser, tested in
-// ./options.test.ts.
+// What a player can pick, and the names it goes by. Kept free of the server and the database, so a page can use it too.
+// Tested in ./options.test.ts.
 import { ABILITIES, ABILITY_NAMES, CLASSES, MAGIC_INITIATE, MAGIC_INITIATE_LISTS } from '../rules/index.ts';
 import type { Build, Entry, FeatPick, Lookup, Scores, SpellPick } from '../rules/types.ts';
 import { signed } from '../library/fields.ts';
@@ -35,8 +35,6 @@ export const featName = (id: string, lookup: Lookup) => {
 };
 export const originFeatOptions = ({ lookup, catalog }: Content): Option[] =>
 	catalog.filter((e) => e.type === 'feat' && e.featKind === 'origin').flatMap((e) => (e.id === MAGIC_INITIATE ? MAGIC_INITIATE_LISTS.map(initiate) : [e.id])).map((id) => ({ id, name: featName(id, lookup) })).sort(byName);
-
-// ---- Spells
 
 export const classSpells = (b: Build, classId: string, lookup: Lookup) => {
 	const own = b.spells.filter((p) => p.classId === classId);
