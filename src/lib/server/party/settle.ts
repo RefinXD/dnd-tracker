@@ -4,14 +4,13 @@ import {
 	ABILITIES, ABILITY_NAMES, CLASSES, MAGIC_INITIATE, MAGIC_INITIATE_LISTS, SKILLS, SUBCLASS_LEVEL,
 	bonusSplits, casterOf, checkBuild, computeSheet, grantedSpells, maxSpellLevel, methodProblems, skillPicks, skillProficiencies, spellCounts
 } from '../../rules/index.ts';
-import type { Build, Entry, FeatPick, Lookup, Scores, SpellPick } from '../../rules/types.ts';
-import { numberPairs, numbersOf } from './core.ts';
+import type { Build, FeatPick, Scores, SpellPick } from '../../rules/types.ts';
+import {
+	byName, classSpells, featId, featName, initiate, minus, option, originFeatOptions, readSplit, spellOptions, splitId, splitName,
+	type Content, type Option
+} from '../../builder/options.ts';
+import { skillName } from '../../library/fields.ts';
 
-export interface Option {
-	id: string;
-	name: string;
-	level?: number; // spells: the form groups them by level
-}
 interface Base {
 	name: string;
 	label: string;
@@ -28,47 +27,16 @@ export interface Section {
 	fields: Field[];
 }
 
-export interface Context {
-	lookup: Lookup;
-	catalog: Entry[]; // every approved entry
-}
-
-const skillName = (s: string) => s.replace(/-/g, ' ').replace(/^\w/, (c) => c.toUpperCase());
-const signed = (n: number) => (n >= 0 ? `+${n}` : `${n}`);
-const byName = (a: Option, b: Option) => (a.level ?? 0) - (b.level ?? 0) || a.name.localeCompare(b.name);
-const option = (e: Entry): Option => ({ id: e.id, name: e.name, ...(e.type === 'spell' ? { level: e.level ?? 0 } : {}) });
-
-// ---- Background bonuses, written as 'con:1,wis:2'
-
-const splitId = (s: Partial<Scores>) => ABILITIES.filter((a) => s[a]).map((a) => `${a}:${s[a]}`).join(',');
-const splitName = (s: Partial<Scores>) => ABILITIES.filter((a) => s[a]).sort((x, y) => s[y]! - s[x]!).map((a) => `${signed(s[a]!)} ${ABILITY_NAMES[a]}`).join(', ');
-const readSplit = (id: string): Partial<Scores> => Object.fromEntries(id.split(',').filter(Boolean).map((p) => [p.split(':')[0], Number(p.split(':')[1])]));
 const sameScores = (x: Scores, y: Scores) => ABILITIES.every((a) => x[a] === y[a]);
-const minus = (s: Scores, split: Partial<Scores>) => Object.fromEntries(ABILITIES.map((a) => [a, s[a] - (split[a] ?? 0)])) as Scores;
-
-// ---- Origin feats, written as 'alert' or 'magic-initiate:cleric'
-
-const featId = (f?: FeatPick) => (f ? [f.featId, f.spellList].filter(Boolean).join(':') : '');
-const initiate = (list: string) => `${MAGIC_INITIATE}:${list}`;
-const featName = (id: string, lookup: Lookup) => {
-	const [feat, list] = id.split(':');
-	return `${lookup(feat)?.name ?? feat}${list ? ` (${CLASSES[list]?.name ?? list})` : ''}`;
-};
-
 const originFeats = (b: Build, from: 'background' | 'species') => b.feats.filter((f) => f.from === from);
-const classSpells = (b: Build, classId: string, lookup: Lookup) => {
-	const own = b.spells.filter((p) => p.classId === classId);
-	const level = (p: SpellPick) => lookup(p.spellId)?.level ?? 0;
-	return { cantrips: own.filter((p) => !level(p)), levelled: own.filter((p) => level(p)) };
-};
 const idsOf = (list: SpellPick[]) => list.map((p) => p.spellId);
 
 /**
  * The fields for whatever was open or broken in `before`, the build as it was first sent. They stay after they are
  * answered, so an answer can be changed, and an answer can open more: a feat its spells, for example.
  */
-export function openPoints(before: Build, now: Build, ctx: Context): Section[] {
-	const { lookup, catalog } = ctx;
+export function openPoints(before: Build, now: Build, content: Content): Section[] {
+	const { lookup, catalog } = content;
 	const open = checkBuild({ ...before, allowed: now.allowed }, lookup).filter((i) => !i.allowed && i.severity !== 'warning');
 	const found = (...codes: string[]) => open.some((i) => codes.includes(i.code));
 	const sections: Section[] = [];
@@ -103,10 +71,8 @@ export function openPoints(before: Build, now: Build, ctx: Context): Section[] {
 		const others = now.feats.filter((f) => f !== mine);
 		// Magic Initiate needs a new spell list each time; other feats repeat only if their entry says so.
 		const free = (id: string) => !others.some((f) => (id.includes(':') || lookup(id)?.repeatable ? id.includes(':') && featId(f) === id : f.featId === id));
-		const options = only
-			? [only]
-			: catalog.filter((e) => e.type === 'feat' && e.featKind === 'origin').flatMap((e) => (e.id === MAGIC_INITIATE ? MAGIC_INITIATE_LISTS.map(initiate) : [e.id])).filter(free);
-		feats.push({ kind: 'select', name: from === 'background' ? 'feat.background' : `feat.species.${index}`, label, value: featId(mine), options: options.map((id) => ({ id, name: featName(id, lookup) })).sort(byName), none: from === 'background' ? 'Not decided yet' : 'No feat' });
+		const options = only ? [{ id: only, name: featName(only, lookup) }] : originFeatOptions(content).filter((o) => free(o.id));
+		feats.push({ kind: 'select', name: from === 'background' ? 'feat.background' : `feat.species.${index}`, label, value: featId(mine), options, none: from === 'background' ? 'Not decided yet' : 'No feat' });
 	};
 	if (open.some((i) => i.path === 'feats.background')) {
 		const given = background?.originFeat;
@@ -119,9 +85,6 @@ export function openPoints(before: Build, now: Build, ctx: Context): Section[] {
 	}
 	add({ title: 'Origin feat', help: 'A feat can open more choices. Save to see them.', suggest: true, fields: feats });
 
-	const spellOptions = (list: string, levels: [number, number], without: string[]) =>
-		catalog.filter((e) => e.type === 'spell' && e.classes?.includes(list) && (e.level ?? 0) >= levels[0] && (e.level ?? 0) <= levels[1] && !without.includes(e.id)).map(option).sort(byName);
-
 	for (const list of new Set(now.feats.filter((f) => f.featId === MAGIC_INITIATE).flatMap((f) => f.spellList ?? []))) {
 		const from = (b: Build) => {
 			const ids = idsOf(b.spells.filter((p) => p.grantedBy === initiate(list)));
@@ -129,7 +92,7 @@ export function openPoints(before: Build, now: Build, ctx: Context): Section[] {
 		};
 		const [had, has] = [from(before), from(now)];
 		const elsewhere = new Set([...now.spells.filter((p) => p.grantedBy !== initiate(list)).map((p) => p.spellId), ...grantedSpells(now, lookup).map((g) => g.spellId)]);
-		const offer = (level: number) => spellOptions(list, [level, level], []).map((o) => (elsewhere.has(o.id) ? { ...o, name: `${o.name} (you already have it)` } : o));
+		const offer = (level: number) => spellOptions(content, list, [level, level]).map((o) => (elsewhere.has(o.id) ? { ...o, name: `${o.name} (you already have it)` } : o));
 		if (had.cantrips.length === 2 && had.first.length === 1) continue; // the import already knew
 		add({
 			title: featName(initiate(list), lookup),
@@ -171,12 +134,12 @@ export function openPoints(before: Build, now: Build, ctx: Context): Section[] {
 		const later = (list: SpellPick[], earlier: SpellPick[]) => idsOf(list).filter((id) => !idsOf(earlier).includes(id));
 		const fields: Field[] = [];
 		const checks = (name: string, label: string, count: number, picked: string[], options: Option[]) => count > 0 && fields.push({ kind: 'checks', name: `${name}.${c.classId}`, label, count, picked, options });
-		checks('cantrips', 'Cantrips', want.cantrips - had.cantrips.length, later(own.cantrips, had.cantrips), spellOptions(c.classId, [0, 0], [...idsOf(had.cantrips), ...always]));
+		checks('cantrips', 'Cantrips', want.cantrips - had.cantrips.length, later(own.cantrips, had.cantrips), spellOptions(content, c.classId, [0, 0], [...idsOf(had.cantrips), ...always]));
 		if (want.book) {
 			const ready = (list: SpellPick[]) => list.filter((p) => p.prepared);
-			checks('book', 'Add to the spellbook', want.book - had.levelled.length, later(own.levelled, had.levelled), spellOptions(c.classId, [1, max], idsOf(had.levelled)));
+			checks('book', 'Add to the spellbook', want.book - had.levelled.length, later(own.levelled, had.levelled), spellOptions(content, c.classId, [1, max], idsOf(had.levelled)));
 			checks('prepared', 'Prepared from the spellbook', want.prepared - ready(had.levelled).length, later(ready(own.levelled), ready(had.levelled)), own.levelled.filter((p) => !ready(had.levelled).some((h) => h.spellId === p.spellId)).flatMap((p) => lookup(p.spellId) ?? []).map(option).sort(byName));
-		} else checks('prepared', 'Prepared spells', want.prepared - had.levelled.length, later(own.levelled, had.levelled), spellOptions(c.classId, [1, max], [...idsOf(had.levelled), ...always]));
+		} else checks('prepared', 'Prepared spells', want.prepared - had.levelled.length, later(own.levelled, had.levelled), spellOptions(content, c.classId, [1, max], [...idsOf(had.levelled), ...always]));
 		add({
 			title: `${CLASSES[c.classId]?.name} spells`,
 			help: want.book ? 'Save after adding a spell to the spellbook, and you can prepare it.' : always.length ? 'Spells you always have prepared are left out.' : undefined,
@@ -190,12 +153,12 @@ export function openPoints(before: Build, now: Build, ctx: Context): Section[] {
 export type Answered = { ok: true; build: Build } | { ok: false; problems: string[] };
 
 /** Puts a posted form into the build. `form.field` names the fields the page showed; everything else keeps its value. */
-export function applyAnswers(before: Build, now: Build, form: Record<string, string[]>, ctx: Context): Answered {
-	const { lookup } = ctx;
+export function applyAnswers(before: Build, now: Build, form: Record<string, string[]>, content: Content): Answered {
+	const { lookup } = content;
 	const shown = new Set(form.field ?? []);
 	const problems: string[] = [];
 	const answers = new Map<string, string[]>();
-	for (const s of openPoints(before, now, ctx))
+	for (const s of openPoints(before, now, content))
 		for (const f of s.fields) {
 			const old = f.kind === 'checks' ? f.picked : [f.value].filter(Boolean);
 			const got = shown.has(f.name) ? [...new Set((form[f.name] ?? []).map((v) => v.trim()).filter(Boolean))] : old;
@@ -287,47 +250,4 @@ export function applyAnswers(before: Build, now: Build, form: Record<string, str
 	// The confirmed armor class came from the imported sheet. It moves along only if the calculation gave the same.
 	if (before.acOverride !== undefined && computeSheet(before, lookup).acHint === before.acOverride) b.acOverride = computeSheet(b, lookup).acHint;
 	return { ok: true, build: b };
-}
-
-export interface Change {
-	label: string;
-	before: string; // empty: nothing there
-	after: string;
-}
-
-/** What is different between two builds, in words: the choices, and the numbers that follow from them. */
-export function buildChanges(before: Build, after: Build, lookup: Lookup): { choices: Change[]; numbers: Change[] } {
-	const [x, y] = [choicesOf(before, before, lookup), choicesOf(after, before, lookup)];
-	const choices = [...new Set([...x.keys(), ...y.keys()])].flatMap((label) => {
-		const [old, now] = [x.get(label) ?? [], y.get(label) ?? []];
-		const [gone, fresh] = [old.filter((v) => !now.includes(v)), now.filter((v) => !old.includes(v))];
-		return gone.length || fresh.length ? [{ label, before: gone.join(', '), after: fresh.join(', ') }] : [];
-	});
-	const [was, is] = [computeSheet(before, lookup), computeSheet(after, lookup)];
-	const numbers = numberPairs(numbersOf(was), is).map((p) => ({ label: p.label, before: p.theirs, after: p.ours }));
-	const fresh = numberPairs(numbersOf(is), was).filter((p) => p.ours === 'none').map((p) => ({ label: p.label, before: '', after: p.theirs }));
-	return { choices, numbers: [...numbers, ...fresh] };
-}
-
-function choicesOf(b: Build, imported: Build, lookup: Lookup): Map<string, string[]> {
-	const out = new Map<string, string[]>();
-	const put = (label: string, ...values: string[]) => out.set(label, [...(out.get(label) ?? []), ...values.filter(Boolean)]);
-	const spell = (p: SpellPick) => lookup(p.spellId)?.name ?? p.spellId;
-
-	put('Background bonuses', splitName(b.backgroundBonuses));
-	// Starting scores follow from the split when the import had them included, so they show only when they were changed.
-	const start = imported.bonusesIncluded ? minus(imported.baseScores, b.backgroundBonuses) : imported.baseScores;
-	for (const a of ABILITIES) if (b.baseScores[a] !== start[a]) put('Starting scores', `${ABILITY_NAMES[a]} ${b.baseScores[a]} instead of ${start[a]}`);
-	put('Origin feats', ...b.feats.filter((f) => f.from === 'background' || f.from === 'species').map((f) => featName(featId(f), lookup)));
-	for (const c of b.classes) put(`${CLASSES[c.classId]?.name ?? c.classId} subclass`, c.subclassId ? (lookup(c.subclassId)?.name ?? c.subclassId) : '');
-	put('Skills', ...b.skills.map(skillName));
-	for (const { classId } of b.classes) {
-		const { cantrips, levelled } = classSpells(b, classId, lookup);
-		const name = CLASSES[classId]?.name ?? classId;
-		put(`${name} cantrips`, ...cantrips.map(spell));
-		if (classId === 'wizard') put('Spellbook', ...levelled.map(spell));
-		put(`${name} prepared spells`, ...levelled.filter((p) => p.prepared).map(spell));
-	}
-	for (const p of b.spells) if (p.grantedBy) put(`Spells from ${p.grantedBy.startsWith(`${MAGIC_INITIATE}:`) ? featName(p.grantedBy, lookup) : (lookup(p.grantedBy)?.name ?? p.grantedBy)}`, spell(p));
-	return out;
 }

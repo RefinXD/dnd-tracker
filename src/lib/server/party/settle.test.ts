@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { checkBuild, computeSheet, problems, toSettle } from '../../rules/index.ts';
 import type { Build, Entry } from '../../rules/types.ts';
-import { applyAnswers, buildChanges, openPoints, type Field } from './settle.ts';
+import { buildChanges } from '../../builder/changes.ts';
+import { applyAnswers, openPoints, type Field } from './settle.ts';
 import { reviewBuild } from './core.ts';
 
 const spell = (id: string, level: number, ...classes: string[]): Entry => ({ id, type: 'spell', name: id.toUpperCase(), level, classes });
