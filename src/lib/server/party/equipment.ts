@@ -88,7 +88,7 @@ function applyChange(items: Item[], change: ItemChange, lookup: Lookup): Applied
 			if (!between(change.bonus, 0, 3)) return no('A bonus is from +1 to +3, or none.');
 			if (!isGear) return no('Only weapons, armor and shields have a bonus.');
 			const { bonus: _, ...rest } = item;
-			return { ok: true, items: replace(change.bonus ? { ...rest, bonus: change.bonus } : rest), did: `set the bonus of ${name} to ${signed(change.bonus)}` };
+			return { ok: true, items: replace(change.bonus ? { ...rest, bonus: change.bonus } : rest), did: change.bonus ? `set the bonus of ${name} to +${change.bonus}` : `took the bonus off ${name}` };
 		}
 		case 'actsAs': {
 			if (lookup(item.entryId ?? '')?.type !== 'magic-item') return no('Only magic items can count as something else.');
@@ -155,7 +155,7 @@ export function setAcBonus(me: Me, characterId: string, bonus: number): ItemResu
 		if (!changeBuild(me.campaignId, characterId, () => build)) return no("This can't be changed now. Reload the page.");
 		const { lookup } = loadContent(me.campaignId);
 		const [before, after] = [c.build, build].map((b) => acOf(b, c.items, lookup));
-		tx.update(characters).set(acChange(`set the other bonus to ${signed(bonus)}`, before, after)).where(eq(characters.id, characterId)).run();
+		tx.update(characters).set(acChange(bonus ? `set the other bonus to ${signed(bonus)}` : 'took the other bonus off', before, after)).where(eq(characters.id, characterId)).run();
 		return { ok: true, message: 'Saved.' };
 	});
 }

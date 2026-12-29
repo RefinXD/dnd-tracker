@@ -265,6 +265,7 @@ test('the DM’s other armor class bonus', () => {
 	assert.equal(setAcBonus(dm, 'a', 1).ok, true);
 	assert.deepEqual([row().build!.bonuses, row().acChange!.text], [{ ac: 1 }, 'set the other bonus to +1. Armor class 12 → 13.']);
 	setAcBonus(dm, 'a', 0);
+	assert.equal(row().acChange!.text, 'took the other bonus off. Armor class 13 → 12.');
 	assert.equal(versionOf(row().build!), version);
 	draft('b', build({ name: 'Birch' }), { items: [] });
 	refused(setAcBonus(dm, 'b', 1), /once the DM has accepted/);

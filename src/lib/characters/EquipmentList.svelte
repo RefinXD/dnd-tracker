@@ -24,10 +24,13 @@
 	let { equipment: e, draft, problem, done }: Props = $props();
 
 	let messages = $state<HTMLElement>();
-	/** What someone typed stays when something is wrong. A removed item takes its button along, so the message gets the focus. */
-	const saves = (removes = false) => enhance(() => async ({ update, result }) => {
-		await update({ reset: false });
-		if (removes && result.type === 'success') messages?.focus();
+	/**
+	 * Stays on the page as it is, with the search results open and the focus on the button that was used. A removed item
+	 * takes its button along, so then the message gets the focus.
+	 */
+	const saves = enhance(({ submitter }) => async ({ update, result }) => {
+		await update({ reset: false, navigate: false });
+		if (result.type === 'success') (submitter?.isConnected ? submitter : messages)?.focus({ preventScroll: true });
 	});
 	const word = (i: ShownItem) => (i.kind === 'weapon' ? 'in use' : 'worn');
 	const act = '?/item#equipment'; // without JavaScript the page loads again, and should show the list
@@ -46,7 +49,7 @@
 
 <section id="equipment" aria-labelledby="equipment-title">
 	<h2 id="equipment-title">Equipment</h2>
-	<div bind:this={messages} tabindex="-1">
+	<div class="messages" bind:this={messages} tabindex="-1">
 		{#if problem}<p class="bad" role="alert">{problem}</p>{/if}
 		{#if done}<p role="status">{done}</p>{/if}
 	</div>
@@ -60,12 +63,12 @@
 			{#each e.items as i (i.id)}
 				<li>
 					{#if i.kind && e.canEdit}
-						<form method="POST" action={act} {@attach saves()}>
+						<form method="POST" action={act} {@attach saves}>
 							{@render change('use', i.id)}<input type="hidden" name="on" value={i.inUse ? '' : 'yes'} />
-							<button class="tick" aria-pressed={i.inUse} aria-label="{i.name}, {word(i)}"><span class={['box', { on: i.inUse }]} aria-hidden="true">{i.inUse ? '✓' : ''}</span></button>
+							<button class="tick" aria-pressed={i.inUse} aria-label="{i.name}, {word(i)}"><span class={['square', { on: i.inUse }]} aria-hidden="true">{i.inUse ? '✓' : ''}</span></button>
 						</form>
 					{:else if i.kind}
-						<span class="tick"><span class={['box', { on: i.inUse }]} aria-hidden="true">{i.inUse ? '✓' : ''}</span></span>
+						<span class="tick"><span class={['square', { on: i.inUse }]} aria-hidden="true">{i.inUse ? '✓' : ''}</span></span>
 					{:else}
 						<span></span>
 					{/if}
@@ -74,13 +77,13 @@
 						<details>
 							<summary>{@render what(i)}<span class="more mut small">Change</span></summary>
 							<div class="edit" role="group" aria-label="Change {i.name}">
-								<form method="POST" action={act} {@attach saves()}>
+								<form method="POST" action={act} {@attach saves}>
 									{@render change('count', i.id)}
 									<label>Number<input type="number" name="count" value={i.count} min="1" max="999" required /></label>
 									<button>Save</button>
 								</form>
 								{#if i.kind}
-									<form method="POST" action={act} {@attach saves()}>
+									<form method="POST" action={act} {@attach saves}>
 										{@render change('bonus', i.id)}
 										<label>Bonus
 											<select name="bonus">{#each [0, 1, 2, 3] as n (n)}<option value={n} selected={n === i.bonus}>{n ? `+${n}` : 'None'}</option>{/each}</select>
@@ -89,7 +92,7 @@
 									</form>
 								{/if}
 								{#if i.magic}
-									<form method="POST" action={act} {@attach saves()}>
+									<form method="POST" action={act} {@attach saves}>
 										{@render change('actsAs', i.id)}
 										<label>Counts as
 											<select name="entryId">
@@ -102,7 +105,7 @@
 										<button>Save</button>
 									</form>
 								{/if}
-								<form method="POST" action={act} {@attach saves(true)}>{@render change('remove', i.id)}<button>Remove</button></form>
+								<form method="POST" action={act} {@attach saves}>{@render change('remove', i.id)}<button>Remove</button></form>
 								{#if i.entryId}<a href="/library/{i.entryId}">Read about it</a>{/if}
 							</div>
 						</details>
@@ -123,12 +126,12 @@
 					{#each e.found as f (f.id)}
 						<li>
 							<span class="what">{f.name}<span class="mut small">{f.type === 'magic-item' ? 'Magic item' : 'Equipment'}</span></span>
-							<form method="POST" action={act} {@attach saves()}><input type="hidden" name="kind" value="add" /><input type="hidden" name="entryId" value={f.id} /><button aria-label="Add {f.name}">Add</button></form>
+							<form method="POST" action={act} {@attach saves}><input type="hidden" name="kind" value="add" /><input type="hidden" name="entryId" value={f.id} /><button aria-label="Add {f.name}">Add</button></form>
 						</li>
 					{/each}
 					<li>
 						<span class="what">{e.search}<span class="mut small">{e.found.length ? 'Something else with this name' : 'Not in the library. You can add it by name'}</span></span>
-						<form method="POST" action={act} {@attach saves()}><input type="hidden" name="kind" value="add" /><input type="hidden" name="name" value={e.search} /><button aria-label="Add {e.search} by name only">Add</button></form>
+						<form method="POST" action={act} {@attach saves}><input type="hidden" name="kind" value="add" /><input type="hidden" name="name" value={e.search} /><button aria-label="Add {e.search} by name only">Add</button></form>
 					</li>
 				</ul>
 				<a class="close" href="{page.url.pathname}#equipment" data-sveltekit-noscroll>Close the search</a>
@@ -137,9 +140,9 @@
 			<p class="mut small">This list can be changed once the DM accepts the character.</p>
 		{/if}
 
-		{#if e.text}<p class="pre"><span class="mut small">Money and other notes</span><br />{e.text}</p>{/if}
+		{#if e.text}<p class="pre">{e.text}</p>{/if}
 		{#if e.acBonus !== null}
-			<form method="POST" action="?/acBonus#equipment" class="search" {@attach saves()}>
+			<form method="POST" action="?/acBonus#equipment" class="search" {@attach saves}>
 				<label>Other armor class bonus<input type="number" name="bonus" value={e.acBonus} min="-10" max="10" required aria-describedby="ac-bonus" /></label>
 				<button>Save</button>
 			</form>
@@ -151,17 +154,20 @@
 
 <style>
 	section { display: grid; gap: 12px; margin-top: 32px; }
-	section > div:not(:has(p)) { display: none; }
+	/* Stays in view, since the button may be far down the list. */
+	.messages { position: sticky; top: 0; z-index: 1; padding: 8px 0; background: var(--bg); }
+	.messages:not(:has(p)) { display: none; }
 	h2 { margin: 0; }
 	ul { list-style: none; margin: 0; padding: 0; }
 	li { display: grid; grid-template-columns: 44px 1fr; align-items: start; border-bottom: 1px solid var(--line); }
 	.warn { color: var(--warn); }
 	.pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 	button, input, select { height: 44px; }
+	button { flex: none; }
 
 	.tick { display: grid; place-content: center; width: 44px; height: 44px; padding: 0; border: 0; background: none; }
-	.box { display: grid; place-content: center; width: 20px; height: 20px; border: 1px solid var(--mut); border-radius: 4px; font-size: var(--small); line-height: 1; }
-	.box.on { color: var(--on-acc); background: var(--acc); border-color: var(--acc); }
+	.square { display: grid; place-content: center; width: 20px; height: 20px; border: 1px solid var(--mut); border-radius: 4px; font-size: var(--small); line-height: 1; }
+	.square.on { color: var(--on-acc); background: var(--acc); border-color: var(--acc); }
 
 	summary, .plain { display: flex; gap: 12px; align-items: center; min-height: 44px; padding: 4px 0; }
 	summary { cursor: pointer; }
