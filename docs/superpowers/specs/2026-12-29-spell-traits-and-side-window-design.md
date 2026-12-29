@@ -16,7 +16,8 @@ spell does, and to read a spell without opening a tab or losing their place.
 - **Side window:** a click on a spell's name opens it beside the list, and the next click replaces it. Only the tick box
   picks a spell. On a phone it comes up from the bottom. Escape, the close button and the Back button close it.
 - **Character sheet:** spell names open the same side window.
-- **Library:** filters for trait and damage type. The form for a spell has both.
+- **Library:** filters for trait and damage type. Spells in the list open the side window; other entries open their
+  page. The form for a spell has both.
 - **Spells from outside the SRD:** the side window shows the DM's summary, the facts and the wikidot link. The app has no
   rules text for them, and wikidot doesn't allow its pages inside another site.
 

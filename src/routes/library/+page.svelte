@@ -1,4 +1,6 @@
 <script lang="ts">
+	import SpellLink from '#lib/library/SpellLink.svelte';
+	import SpellPanel from '#lib/library/SpellPanel.svelte';
 	let { data } = $props();
 	const send = (e: Event & { currentTarget: HTMLSelectElement }) => e.currentTarget.form?.requestSubmit();
 </script>
@@ -52,7 +54,7 @@
 	<ul class="list">
 		{#each data.entries as e (e.id)}
 			<li>
-				<a href="/library/{e.id}"><strong>{e.name}</strong></a>
+				{#if e.type === 'spell'}<strong><SpellLink id={e.id} name={e.name} /></strong>{:else}<a href="/library/{e.id}"><strong>{e.name}</strong></a>{/if}
 				<span class="mut small">{e.source}</span>
 				<span class="mut line">{e.line}</span>
 				{#if e.summary}<span class="line">{e.summary}</span>{/if}
@@ -62,6 +64,8 @@
 {:else}
 	<p class="card">{data.filtered ? 'Nothing matches. Try fewer filters or a shorter search.' : 'The library is empty. Run npm run seed to load the SRD.'}</p>
 {/if}
+
+<SpellPanel />
 
 {#if data.pages > 1}
 	<nav aria-label="Pages">

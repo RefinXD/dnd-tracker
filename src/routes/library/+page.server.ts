@@ -38,7 +38,7 @@ export const load = (({ locals, url }) => {
 		if (n > 1) p.set('page', String(n));
 		return `/library?${p}`;
 	};
-	const show = (r: (typeof rows)[number]) => ({ id: r.id, name: r.name, source: r.source, summary: r.summary, line: shortLine(r) });
+	const show = (r: (typeof rows)[number]) => ({ id: r.id, type: r.type, name: r.name, source: r.source, summary: r.summary, line: shortLine(r) });
 	return {
 		filters,
 		filtered: Object.values(filters).some(Boolean),

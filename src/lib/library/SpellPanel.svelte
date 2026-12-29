@@ -44,7 +44,7 @@
 				{:then e}
 					{#if e}
 						<EntryBody entry={e} narrow />
-						<p class="mut small more"><a href="/library/{e.id}">Open in the library</a></p>
+						<p class="mut small more"><a href="/library/{e.id}">Open the full page</a></p>
 					{/if}
 				{:catch}
 					<p class="bad" role="alert">The description didn't load. Check your connection and click the spell again, or <a href="/library/{spell.id}" target="_blank">open it in the library</a>.</p>
