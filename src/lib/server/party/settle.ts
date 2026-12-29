@@ -2,11 +2,11 @@
 // fields check the answers, so nothing outside them can change. Pure functions, tested in ./settle.test.ts.
 import {
 	ABILITIES, ABILITY_NAMES, CLASSES, MAGIC_INITIATE, MAGIC_INITIATE_LISTS, SKILLS, SUBCLASS_LEVEL,
-	bonusSplits, casterOf, checkBuild, computeSheet, grantedSpells, maxSpellLevel, methodProblems, skillPicks, skillProficiencies, spellCounts
+	casterOf, checkBuild, computeSheet, grantedSpells, maxSpellLevel, skillPicks, skillProficiencies, spellCounts
 } from '../../rules/index.ts';
 import type { Build, FeatPick, Scores, SpellPick } from '../../rules/types.ts';
 import {
-	byName, classSpells, featId, featName, initiate, minus, option, originFeatOptions, readSplit, spellOptions, splitId, splitName,
+	byName, classSpells, featId, featName, initiate, markOwned, minus, option, originFeatOptions, readSplit, spellOptions, splitId, splitOptions, subclassOptions,
 	type Content, type Option
 } from '../../builder/options.ts';
 import { skillName } from '../../library/fields.ts';
@@ -36,7 +36,7 @@ const idsOf = (list: SpellPick[]) => list.map((p) => p.spellId);
  * answered, so an answer can be changed, and an answer can open more: a feat its spells, for example.
  */
 export function openPoints(before: Build, now: Build, content: Content): Section[] {
-	const { lookup, catalog } = content;
+	const { lookup } = content;
 	const open = checkBuild({ ...before, allowed: now.allowed }, lookup).filter((i) => !i.allowed && i.severity !== 'warning');
 	const found = (...codes: string[]) => open.some((i) => codes.includes(i.code));
 	const sections: Section[] = [];
@@ -47,9 +47,7 @@ export function openPoints(before: Build, now: Build, content: Content): Section
 	const background = lookup(before.backgroundId);
 	const scoreFields: Field[] = [];
 	if (found('background-bonuses')) {
-		const all = bonusSplits(background?.abilityOptions);
-		const fit = before.bonusesIncluded ? all.filter((s) => !methodProblems(minus(before.baseScores, s), before.abilityMethod).found.length) : all;
-		scoreFields.push({ kind: 'select', name: 'split', label: 'Background bonuses', value: splitId(now.backgroundBonuses), options: (fit.length ? fit : all).map((s) => ({ id: splitId(s), name: splitName(s) })), none: 'Not decided yet' });
+		scoreFields.push({ kind: 'select', name: 'split', label: 'Background bonuses', value: splitId(now.backgroundBonuses), options: splitOptions(before, lookup), none: 'Not decided yet' });
 	}
 	// Scores before bonuses only exist once it's known where the bonuses went.
 	if (badScores && !now.bonusesIncluded) {
@@ -92,7 +90,7 @@ export function openPoints(before: Build, now: Build, content: Content): Section
 		};
 		const [had, has] = [from(before), from(now)];
 		const elsewhere = new Set([...now.spells.filter((p) => p.grantedBy !== initiate(list)).map((p) => p.spellId), ...grantedSpells(now, lookup).map((g) => g.spellId)]);
-		const offer = (level: number) => spellOptions(content, list, [level, level]).map((o) => (elsewhere.has(o.id) ? { ...o, name: `${o.name} (you already have it)` } : o));
+		const offer = (level: number) => markOwned(spellOptions(content, list, [level, level]), elsewhere);
 		if (had.cantrips.length === 2 && had.first.length === 1) continue; // the import already knew
 		add({
 			title: featName(initiate(list), lookup),
@@ -110,7 +108,7 @@ export function openPoints(before: Build, now: Build, content: Content): Section
 			add({
 				title: `${CLASSES[c.classId]?.name} subclass`,
 				suggest: true,
-				fields: [{ kind: 'select', name: `subclass.${c.classId}`, label: 'Subclass', value: now.classes.find((x) => x.classId === c.classId)?.subclassId ?? '', options: catalog.filter((e) => e.type === 'subclass' && e.classes?.includes(c.classId)).map(option).sort(byName), none: 'Not decided yet' }]
+				fields: [{ kind: 'select', name: `subclass.${c.classId}`, label: 'Subclass', value: now.classes.find((x) => x.classId === c.classId)?.subclassId ?? '', options: subclassOptions(content, c.classId), none: 'Not decided yet' }]
 			});
 
 	// Skills: the picks left over once the skills the import knew have theirs

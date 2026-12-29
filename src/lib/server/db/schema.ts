@@ -1,7 +1,8 @@
 import { sql } from 'drizzle-orm';
 import { integer, sqliteTable, text, uniqueIndex, index } from 'drizzle-orm/sqlite-core';
+import type { SheetNumbers } from '../../builder/changes.ts';
 import type { Hideable } from '../../onboarding.ts';
-import type { Build, Entry, Scores } from '../../rules/types.ts';
+import type { Build, Entry } from '../../rules/types.ts';
 
 const now = sql`(unixepoch())`;
 const created = () => integer('created_at', { mode: 'timestamp' }).notNull().default(now);
@@ -14,27 +15,10 @@ export interface CampaignOptions {
 export interface Imported {
 	key: string; // the character's key in the import file, so a second import finds the same draft
 	from: string; // e.g. 'D&D Beyond'
-	numbers: TheirNumbers;
+	numbers: SheetNumbers; // on the other sheet
 	toSettle: string[]; // open questions the rules checker can't see
 	before?: Build; // the build when it was first sent to the player, to show what they changed
 	playerNote?: string;
-}
-
-/** The numbers on the other sheet; any it doesn't show are left out. */
-export interface TheirNumbers {
-	scores?: Scores;
-	hp?: number;
-	ac?: number;
-	initiative?: number;
-	speed?: number;
-	proficiency?: number;
-	saves?: Partial<Scores>;
-	skills?: Record<string, number>;
-	passive?: Partial<Record<'perception' | 'insight' | 'investigation', number>>;
-	saveDc?: Record<string, number>; // by class id
-	spellAttack?: Record<string, number>;
-	slots?: number[]; // slots[0] = level 1
-	pact?: { count: number; level: number };
 }
 
 export const campaigns = sqliteTable('campaigns', {

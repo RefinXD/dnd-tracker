@@ -34,10 +34,12 @@ function time(label: string, run: () => unknown) {
 
 async function main() {
 	process.env.DATABASE_PATH = copyFrom(process.argv[2]);
-	const { CAMPAIGN_ID, loadContent } = await import('../src/lib/server/content.ts');
+	const { CAMPAIGN_ID, builderEntries, loadContent } = await import('../src/lib/server/content.ts');
 	const { listParty } = await import('../src/lib/server/party/store.ts');
 	const { openPoints } = await import('../src/lib/server/party/settle.ts');
 	const { buildChanges } = await import('../src/lib/builder/changes.ts');
+	const { choicesFor } = await import('../src/lib/builder/choices.ts');
+	const { makeContent } = await import('../src/lib/builder/options.ts');
 	const { checkBuild, computeSheet } = await import('../src/lib/rules/index.ts');
 
 	const content = loadContent();
@@ -53,6 +55,18 @@ async function main() {
 	time('loadContent', () => loadContent());
 	time('Check and sheet', () => party.map(({ now }) => [checkBuild(now, lookup), computeSheet(now, lookup)]));
 	time('openPoints and buildChanges', () => party.map(({ before, now }) => [openPoints(before, now, { lookup, catalog }), buildChanges(before, now, lookup)]));
+
+	// What the builder page does after each change, for one character at a time. It has to fit in one screen frame, 16 ms.
+	const entries = builderEntries(CAMPAIGN_ID);
+	const page = makeContent(entries);
+	const levelled = party.map(({ now }) => ({ now, next: { ...now, classes: now.classes.map((c, i) => (i ? c : { ...c, level: c.level + 1 })) } }));
+	let turn = 0;
+	time('choicesFor, sheet and buildChanges, one character', () => {
+		const { now, next } = levelled[turn++ % levelled.length];
+		return [choicesFor(now, next, page), computeSheet(next, page.lookup), buildChanges(now, next, page.lookup)];
+	});
+	time('builderEntries', () => builderEntries(CAMPAIGN_ID));
+	console.log(`builderEntries: ${entries.length} entries, ${(Buffer.byteLength(JSON.stringify(entries)) / 1024).toFixed(0)} KB as JSON`);
 }
 
 main().catch((e) => {

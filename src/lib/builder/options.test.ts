@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { bonusSplits } from '../rules/index.ts';
 import type { Entry } from '../rules/types.ts';
-import { option, originFeatOptions, spellOptions, splitId, splitName } from './options.ts';
+import { armorId, armorOptions, makeContent, option, originFeatOptions, readArmor, spellOptions, splitId, splitName } from './options.ts';
 
 const spell = (id: string, name: string, level: number, ...classes: string[]): Entry => ({ id, type: 'spell', name, level, classes });
 // Not in alphabetical order, so the sorting shows.
@@ -108,4 +108,15 @@ test('every split of the background bonuses, with its name', () => {
 		['con:1,wis:1,cha:1', '+1 Constitution, +1 Wisdom, +1 Charisma'],
 		['int:1,wis:1,cha:1', '+1 Intelligence, +1 Wisdom, +1 Charisma']
 	]);
+});
+
+test('armor once for each value, lightest first', () => {
+	const armor = (name: string, base: number, dexCap: number | null): Entry => ({ id: name.toLowerCase(), type: 'equipment', name, armor: { base, dexCap } });
+	const found = armorOptions(makeContent([armor('Scale Mail', 14, 2), armor('Plate', 18, 0), armor('Breastplate', 14, 2), armor('Leather', 11, null), ...catalog]));
+	assert.deepEqual(found, [
+		{ id: '11:any', name: 'Leather: 11 + Dexterity' },
+		{ id: '14:2', name: 'Breastplate, Scale Mail: 14 + Dexterity (at most 2)' },
+		{ id: '18:0', name: 'Plate: 18' }
+	]);
+	for (const a of [{ base: 11, dexCap: null }, { base: 14, dexCap: 2 }, { base: 18, dexCap: 0 }]) assert.deepEqual(readArmor(armorId(a)), a);
 });
