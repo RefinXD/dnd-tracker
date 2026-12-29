@@ -1,14 +1,13 @@
 // Run with: npm run test:builder
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { Build, Entry } from '../rules/types.ts';
-import { openPoints } from '../server/party/settle.ts';
+import { bonusSplits } from '../rules/index.ts';
+import type { Entry } from '../rules/types.ts';
+import { originFeatOptions, spellOptions, splitId, splitName } from './options.ts';
 
 const spell = (id: string, name: string, level: number, ...classes: string[]): Entry => ({ id, type: 'spell', name, level, classes });
 // Not in alphabetical order, so the sorting shows.
 const catalog: Entry[] = [
-	{ id: 'orc', type: 'species', name: 'Orc', speed: 30 },
-	{ id: 'old', type: 'background', name: 'Old Hand' },
 	{ id: 'skilled', type: 'feat', name: 'Skilled', featKind: 'origin', repeatable: true },
 	{ id: 'magic-initiate', type: 'feat', name: 'Magic Initiate', featKind: 'origin', repeatable: true },
 	{ id: 'grappler', type: 'feat', name: 'Grappler', featKind: 'general' },
@@ -23,39 +22,17 @@ const catalog: Entry[] = [
 	spell('magic-missile', 'Magic Missile', 1, 'wizard'),
 	spell('call-lightning', 'Call Lightning', 3, 'druid')
 ];
-const lookup = (id: string) => catalog.find((e) => e.id === id);
-
-const druid: Build = {
-	version: 2,
-	name: 'Test Druid',
-	speciesId: 'orc',
-	backgroundId: 'old',
-	abilityMethod: 'standard-array',
-	baseScores: { str: 8, dex: 13, con: 14, int: 10, wis: 15, cha: 12 },
-	backgroundBonuses: {},
-	classes: [{ classId: 'druid', level: 3 }],
-	hpMethod: 'average',
-	feats: [],
-	skills: [],
-	expertise: [],
-	options: [],
-	spells: []
-};
-function options(name: string) {
-	const field = openPoints(druid, druid, { lookup, catalog }).flatMap((s) => s.fields).find((f) => f.name === name);
-	assert.ok(field && 'options' in field, name);
-	return field.options;
-}
+const content = { lookup: (id: string) => catalog.find((e) => e.id === id), catalog };
 
 test("a druid's cantrips", () => {
-	assert.deepEqual(options('cantrips.druid'), [
+	assert.deepEqual(spellOptions(content, 'druid', [0, 0]), [
 		{ id: 'guidance', name: 'Guidance', level: 0 },
 		{ id: 'shillelagh', name: 'Shillelagh', level: 0 }
 	]);
 });
 
 test("a druid's level 1 and 2 spells, by level and then by name", () => {
-	assert.deepEqual(options('prepared.druid'), [
+	assert.deepEqual(spellOptions(content, 'druid', [1, 2]), [
 		{ id: 'cure-wounds', name: 'Cure Wounds', level: 1 },
 		{ id: 'entangle', name: 'Entangle', level: 1 },
 		{ id: 'barkskin', name: 'Barkskin', level: 2 },
@@ -64,7 +41,7 @@ test("a druid's level 1 and 2 spells, by level and then by name", () => {
 });
 
 test('the origin feats, with Magic Initiate once for each spell list', () => {
-	assert.deepEqual(options('feat.background'), [
+	assert.deepEqual(originFeatOptions(content), [
 		{ id: 'alert', name: 'Alert' },
 		{ id: 'magic-initiate:cleric', name: 'Magic Initiate (Cleric)' },
 		{ id: 'magic-initiate:druid', name: 'Magic Initiate (Druid)' },
@@ -74,7 +51,7 @@ test('the origin feats, with Magic Initiate once for each spell list', () => {
 });
 
 test('every split of the background bonuses, with its name', () => {
-	assert.deepEqual(options('split').map((o) => [o.id, o.name]), [
+	assert.deepEqual(bonusSplits().map((s) => [splitId(s), splitName(s)]), [
 		['str:2,dex:1', '+2 Strength, +1 Dexterity'],
 		['str:2,con:1', '+2 Strength, +1 Constitution'],
 		['str:2,int:1', '+2 Strength, +1 Intelligence'],
