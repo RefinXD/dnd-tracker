@@ -2,6 +2,8 @@
 import { and, asc, count, desc, eq, inArray, ne, or, sql, type SQL } from 'drizzle-orm';
 import { db, schema } from '../db/index.ts';
 import { CLASSES } from '../../rules/data.ts';
+import { optionKey } from '../../rules/lookup.ts';
+import type { Build } from '../../rules/types.ts';
 import type { EntryType } from '../../library/fields.ts';
 import type { Trait } from '../../library/spells.ts';
 import { canSee, entryIdsIn, likePattern, newEntryId, type FindEntry, type FindSpell, type ParsedEntry, type Viewer } from './core.ts';
@@ -94,13 +96,13 @@ export const choices = (campaignId: string, type: EntryType) =>
 		.where(and(eq(entries.campaignId, campaignId), eq(entries.type, type), eq(entries.status, 'approved')))
 		.orderBy(sql`${entries.name} collate nocase`)
 		.all()
-		.map((r) => ({ id: r.id, name: r.name, classes: r.data.classes ?? [], featKind: r.data.featKind }));
+		.map((r) => ({ id: r.id, name: r.name, classes: r.data.classes ?? [], featKind: r.data.featKind, group: r.data.group }));
 
 export const finder =
 	(campaignId: string): FindEntry =>
 	(id) => {
 		const r = db.select({ type: entries.type, data: entries.data }).from(entries).where(and(eq(entries.campaignId, campaignId), eq(entries.id, id), eq(entries.status, 'approved'))).get();
-		return r && { type: r.type, classes: r.data.classes, featKind: r.data.featKind };
+		return r && { type: r.type, classes: r.data.classes, featKind: r.data.featKind, group: r.data.group };
 	};
 
 export const spellFinder =
@@ -142,23 +144,27 @@ export const saveAsPlayer = (campaignId: string, id: string, userId: string, cha
 export const decide = (campaignId: string, id: string, status: 'approved' | 'declined', dmNote: string | null) =>
 	db.update(entries).set({ status, dmNote }).where(and(eq(entries.campaignId, campaignId), eq(entries.id, id), eq(entries.status, 'suggested'))).run().changes === 1;
 
-/** Names of whatever still uses an entry: characters, change requests, checklists and other entries. */
+/** Names of whatever still uses an entry: characters, open change requests, checklists and other entries. */
 export function usesOf(campaignId: string, id: string): string[] {
 	const out = new Set<string>();
+	// Builds store class options by name. A name means the approved option, never a suggestion that shares it.
+	const option = db.select({ name: entries.name, data: entries.data }).from(entries).where(and(eq(entries.campaignId, campaignId), eq(entries.id, id), eq(entries.type, 'class-option'), eq(entries.status, 'approved'))).get();
+	const key = option?.data.group && optionKey(option.data.group, option.name);
+	const uses = (b: Build) => entryIdsIn(b).has(id) || (!!key && b.options.some((o) => optionKey(o.group, o.name) === key));
 	const party = db.select({ id: characters.id, name: characters.name, build: characters.build }).from(characters).where(eq(characters.campaignId, campaignId)).all();
 	const names = new Map(party.map((c) => [c.id, c.name]));
-	for (const c of party) if (c.build && entryIdsIn(c.build).has(id)) out.add(c.name);
+	for (const c of party) if (c.build && uses(c.build)) out.add(c.name);
 	if (party.length) {
 		const ids = party.map((c) => c.id);
-		for (const r of db.select().from(changeRequests).where(inArray(changeRequests.characterId, ids)).all())
-			if (entryIdsIn(r.proposed).has(id)) out.add(`${names.get(r.characterId)} (change request)`);
+		for (const r of db.select().from(changeRequests).where(and(inArray(changeRequests.characterId, ids), ne(changeRequests.state, 'approved'))).all())
+			if (uses(r.proposed)) out.add(`${names.get(r.characterId)} (change request)`);
 		for (const r of db.select({ c: checklistItems.characterId }).from(checklistItems).where(eq(checklistItems.entryId, id)).all())
 			out.add(`${names.get(r.c)} (D&D Beyond checklist)`);
 	}
 	const others = db
 		.select({ name: entries.name })
 		.from(entries)
-		.where(and(eq(entries.campaignId, campaignId), sql`(json_extract(${entries.data}, '$.parent') = ${id} or json_extract(${entries.data}, '$.originFeat.id') = ${id} or exists (select 1 from json_each(${entries.data}, '$.spells') g where json_extract(g.value, '$.spellId') = ${id}) or exists (select 1 from json_each(${entries.data}, '$.classes') c where substr(c.value, instr(c.value, ':') + 1) = ${id} and instr(c.value, ':') > 0))`))
+		.where(and(eq(entries.campaignId, campaignId), sql`(json_extract(${entries.data}, '$.parent') = ${id} or json_extract(${entries.data}, '$.originFeat.id') = ${id} or json_extract(${entries.data}, '$.needs') = ${id} or exists (select 1 from json_each(${entries.data}, '$.spells') g where json_extract(g.value, '$.spellId') = ${id}) or exists (select 1 from json_each(${entries.data}, '$.classes') c where substr(c.value, instr(c.value, ':') + 1) = ${id} and instr(c.value, ':') > 0))`))
 		.all();
 	for (const o of others) out.add(o.name);
 	return [...out];

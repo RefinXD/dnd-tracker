@@ -3,7 +3,7 @@
 import { randomBytes } from 'node:crypto';
 import { ABILITIES, CLASSES, MAGIC_INITIATE, MAGIC_INITIATE_LISTS, SKILLS } from '../../rules/data.ts';
 import type { Ability, Build, Effects, Entry, GrantedSpell, Scores } from '../../rules/types.ts';
-import { FEAT_KINDS, FIELDS, RARITIES, SCHOOLS, type EntryType, type FormValues } from '../../library/fields.ts';
+import { FEAT_KINDS, FIELDS, OPTION_CLASS, RARITIES, SCHOOLS, SPELL_PICKS, type EntryType, type FormValues } from '../../library/fields.ts';
 import { DAMAGE_TYPES, TRAIT_IDS } from '../../library/spells.ts';
 import type { EntryData } from '../db/schema.ts';
 
@@ -51,8 +51,8 @@ export interface ParsedEntry {
 
 export type ParseResult = { ok: true; value: ParsedEntry } | { ok: false; problems: string[] };
 
-/** Looks up an approved entry, for the parent, subclass and feat fields. */
-export type FindEntry = (id: string) => Pick<Entry, 'type' | 'classes' | 'featKind'> | undefined;
+/** Looks up an approved entry, for the parent, subclass, feat and class option fields. */
+export type FindEntry = (id: string) => Pick<Entry, 'type' | 'classes' | 'featKind' | 'group'> | undefined;
 /** The id of an approved spell, by name. */
 export type FindSpell = (name: string) => string | undefined;
 
@@ -222,6 +222,43 @@ export function parseEntry(type: EntryType, form: FormValues, find: FindEntry, f
 			data.featKind = r.oneOf('featKind', 'Kind of feat', Object.keys(FEAT_KINDS)) as Entry['featKind'];
 			if (r.has('repeatable')) data.repeatable = true;
 		}
+		if (g === 'feat-choices') {
+			const raises = r.subset('raises', 'Scores the player can raise', ABILITIES) as Ability[] | undefined;
+			if (raises) data.raises = raises;
+			if (r.has('saveFromRaise')) data.saveFromRaise = true;
+			const expertise = r.int('expertisePicks', 'Skills to get expertise in', 0, 6);
+			if (expertise) data.expertiseChoice = { count: expertise };
+			const skills = r.subset('skillOrExpertise', 'Proficiency or expertise', Object.keys(SKILLS));
+			if (skills) data.skillOrExpertise = skills;
+			const picks = r.oneOf('spellPicks', 'Spells the player picks', SPELL_PICKS);
+			const level = r.int('spellPickLevel', 'Level of the spells', 1, 9);
+			const schools = r.subset('spellPickSchools', 'Schools of the spells', SCHOOLS);
+			const ritual = r.has('spellPickRitual');
+			if (picks && !r.has('spellPickLevel')) r.problems.push('Spells the player picks: pick their level.');
+			if (!r.has('spellPicks') && (level || schools || ritual)) r.problems.push('Spells the player picks: say how many, or clear their level, schools and ritual.');
+			if (picks && level) data.spellChoice = { count: picks === 'proficiency' ? picks : Number(picks), level, ...(schools ? { schools } : {}), ...(ritual ? { ritual } : {}) };
+			if (r.has('weaponMastery')) data.weaponMastery = true;
+			const asks = r.text('asks', 'Something else the player fills in', 60);
+			if (asks) data.asks = asks;
+		}
+		if (g === 'option') {
+			const group = r.oneOf('group', 'Kind of option', Object.keys(OPTION_CLASS)) as Entry['group'];
+			if (group) {
+				data.group = group;
+				data.classes = [OPTION_CLASS[group]];
+			} else if (!r.has('group')) r.problems.push('Pick the kind of option.');
+			const level = r.int('level', 'Class level needed', 1, 20);
+			if (level) data.level = level;
+			if (r.has('repeatable')) data.repeatable = true;
+			const needs = r.text('needs', 'Another option needed');
+			if (needs) {
+				// The rules checker looks for it among the options of the same kind.
+				if (!group || find(needs)?.group !== group) r.problems.push('Another option needed: pick one of the same kind.');
+				data.needs = needs;
+			}
+			const reminder = r.text('reminder', 'Something the DM checks', 200);
+			if (reminder) data.reminder = reminder;
+		}
 		if (g === 'skillChoice') {
 			const count = r.int('skillPicks', 'Skills the player picks', 0, 6);
 			const from = r.subset('skillFrom', 'Skills to pick from', Object.keys(SKILLS));
@@ -279,6 +316,7 @@ export function parseEntry(type: EntryType, form: FormValues, find: FindEntry, f
 	for (const k of Object.keys(effects) as (keyof Effects)[]) if (effects[k] === undefined) delete effects[k];
 	for (const k of ['abilityOptions', 'originFeats', 'featKind'] as const) if (data[k] === undefined) delete data[k];
 	if (Object.keys(effects).length) data.effects = effects;
+	if (data.raises && effects.abilities) r.problems.push('Pick either a fixed increase or the scores to choose from.');
 
 	if (r.problems.length) return { ok: false, problems: [...new Set(r.problems)] };
 	return { ok: true, value: { name: name!, source: source!, summary, wikidotUrl: link, data } };
@@ -298,7 +336,7 @@ export function toValues(row: { name: string; source: string; summary: string | 
 	const e = d.effects ?? {};
 	const classes = d.classes ?? [];
 	for (const k of ['name', 'source', 'summary', 'wikidotUrl'] as const) put(k, row[k]);
-	for (const k of ['level', 'parent', 'school', 'castingTime', 'range', 'components', 'duration', 'concentration', 'ritual', 'traits', 'damageTypes', 'speed', 'abilityOptions', 'originFeats', 'featKind', 'repeatable', 'category', 'cost', 'weight', 'rarity', 'attunement'] as const) put(k, d[k]);
+	for (const k of ['level', 'parent', 'school', 'castingTime', 'range', 'components', 'duration', 'concentration', 'ritual', 'traits', 'damageTypes', 'speed', 'abilityOptions', 'originFeats', 'featKind', 'repeatable', 'raises', 'saveFromRaise', 'skillOrExpertise', 'weaponMastery', 'asks', 'group', 'needs', 'reminder', 'category', 'cost', 'weight', 'rarity', 'attunement'] as const) put(k, d[k]);
 	put('classes', classes.filter((c) => !c.includes(':')));
 	put('subclassLists', classes.filter((c) => c.includes(':')));
 	put('class', classes[0]);
@@ -306,6 +344,11 @@ export function toValues(row: { name: string; source: string; summary: string | 
 	each('prereq', d.prereq?.anyAbility ?? d.prereq?.abilities);
 	for (const k of ['minLevel', 'spellcasting', 'proficiency'] as const) put(k, d.prereq?.[k]);
 	put('originFeat', d.originFeat && [d.originFeat.id, d.originFeat.spellList].filter(Boolean).join(':'));
+	put('expertisePicks', d.expertiseChoice?.count);
+	put('spellPicks', d.spellChoice?.count);
+	put('spellPickLevel', d.spellChoice?.level);
+	put('spellPickSchools', d.spellChoice?.schools);
+	put('spellPickRitual', d.spellChoice?.ritual);
 	put('skillPicks', d.skillChoice?.count);
 	put('skillFrom', d.skillChoice?.from);
 	put('skillOrTool', d.skillChoice?.orTool);

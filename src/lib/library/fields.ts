@@ -34,18 +34,21 @@ export type FieldGroup =
 	| 'skillChoice' // skills the player picks
 	| 'spells' // always prepared
 	| 'abilities' // fixed ability score increases
+	| 'feat-choices' // scores, skills, spells and so on that a feat lets the player pick
 	| 'effects'
 	| 'caster'
 	| 'item' // category, cost, weight
-	| 'magic'; // rarity, attunement
+	| 'magic' // rarity, attunement
+	| 'option'; // class option: its kind, and what it needs
 
 /** Types that can be added in the app. Classes come only from the seed: their mechanics are code (CLASSES). */
 export const FIELDS: Partial<Record<EntryType, FieldGroup[]>> = {
 	spell: ['spell'],
-	feat: ['featKind', 'prereq', 'abilities', 'skillChoice', 'effects'],
+	feat: ['featKind', 'prereq', 'abilities', 'feat-choices', 'skillChoice', 'effects'],
 	subclass: ['class', 'caster', 'spells', 'skillChoice', 'effects'],
 	'subclass-feature': ['parentSubclass', 'featureLevel'],
 	'class-feature': ['class', 'featureLevel'],
+	'class-option': ['option'],
 	species: ['speed', 'originFeats', 'spells', 'skillChoice', 'effects'],
 	lineage: ['parentSpecies', 'spells', 'effects'],
 	background: ['background', 'skillChoice', 'effects'],
@@ -58,6 +61,10 @@ export const SCHOOLS = ['Abjuration', 'Conjuration', 'Divination', 'Enchantment'
 /** Where the seeded entries come from. */
 export const SRD_SOURCE = 'SRD 5.2';
 export const FEAT_KINDS: Record<NonNullable<Entry['featKind']>, string> = { origin: 'Origin feat', general: 'General feat', 'fighting-style': 'Fighting Style feat', 'epic-boon': 'Epic Boon feat' };
+/** The class each kind of class option belongs to. */
+export const OPTION_CLASS: Record<NonNullable<Entry['group']>, string> = { invocation: 'warlock', metamagic: 'sorcerer' };
+/** How many spells a feat can let the player pick. */
+export const SPELL_PICKS = ['1', '2', '3', '4', '5', '6', 'proficiency'];
 export const RARITIES = ['Common', 'Uncommon', 'Rare', 'Very Rare', 'Legendary', 'Artifact', 'Varies'];
 
 export const ordinal = (n: number) => `${n}${['th', 'st', 'nd', 'rd'][n % 100 > 10 && n % 100 < 14 ? 0 : n % 10] ?? 'th'}`;
