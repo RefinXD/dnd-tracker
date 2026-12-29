@@ -1,5 +1,6 @@
 import { error, fail } from '@sveltejs/kit';
 import { requireUser } from '#lib/server/auth/guard.ts';
+import { hiddenHelp, setHidden } from '#lib/server/auth/store.ts';
 import { loadContent } from '#lib/server/content.ts';
 import { describeBuild } from '#lib/server/describe-build.ts';
 import { allow, disallow, readReason, reviewBuild } from '#lib/server/party/core.ts';
@@ -47,6 +48,7 @@ export const load = (({ locals, params }) => {
 			changes: imported?.before ? buildChanges(imported.before, draft, content.lookup) : null
 		},
 		dm,
+		tipsHidden: hiddenHelp(me.id).includes('tips'),
 		importedFrom: imported?.from,
 		people: dm ? members(me.campaignId) : [],
 		ownerId: dm ? c.ownerId : null,
@@ -119,6 +121,10 @@ export const actions = {
 		if (!note) return fail(400, { problem: 'Write what the player should change, at most 1,000 characters.' });
 		if (!returnDraft(me.campaignId, params.id, note)) return fail(400, { problem: "There's nothing to return. Reload the page." });
 		return { done: 'Returned to the player with your note.' };
+	},
+
+	tips: async ({ locals, request }) => {
+		setHidden(requireUser(locals).id, 'tips', !!(await request.formData()).get('hide'));
 	},
 
 	// The player's side. Only the character's player gets this far with a draft, and saving checks it again.

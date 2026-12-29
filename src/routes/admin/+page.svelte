@@ -16,11 +16,21 @@
 <section class="card block">
 	<h2>Invite a player</h2>
 	<p class="mut">Each link works once, for one player, and expires after 7 days. Send it to the player privately.</p>
-	<form method="POST" action="?/invite" {@attach enhance(() => { copied = false; return async ({ update }) => update({ reset: false }); })}>
+	<form method="POST" action="?/invite" class="invite" {@attach enhance(() => { copied = false; return async ({ update }) => update({ reset: false }); })}>
+		{#if data.characters.length}
+			<label>For which character?
+				<select name="character">
+					<option value="">None yet</option>
+					{#each data.characters as c (c.id)}<option value={c.id}>{c.name}</option>{/each}
+				</select>
+			</label>
+			<p class="mut small">The player gets it as soon as they join.</p>
+		{/if}
 		<button class="primary">Create invite link</button>
 	</form>
 	{#if form && 'inviteUrl' in form && form.inviteUrl}
 		{const link = $derived(form.inviteUrl)}
+		{#if form.inviteFor}<p>This link is for whoever plays <strong>{form.inviteFor}</strong>.</p>{/if}
 		<div class="link">
 			<code>{link}</code>
 			<button type="button" onclick={() => copy(link)}>{copied ? 'Copied' : 'Copy'}</button>
@@ -70,7 +80,8 @@
 		<ul class="rows">
 			{#each data.invites as i (i.id)}
 				<li>
-					<span class="who">Created {when(i.createdAt)}</span>
+					<span class="who">{i.character ? `For ${i.character}` : 'No character'}{#if i.taken}<span class="warn small">Someone else has this character now. Whoever joins gets none.</span>{/if}</span>
+					<span class="mut small">Created {when(i.createdAt)}</span>
 					<span class="mut small">Expires {when(i.expiresAt)}</span>
 					<form method="POST" action="?/revoke" {@attach enhance()}>
 						<input type="hidden" name="id" value={i.id} />
@@ -84,6 +95,9 @@
 
 <style>
 	h1 { margin-bottom: 24px; }
+	.invite { display: grid; gap: 12px; }
+	.invite label { max-width: 340px; }
+	.warn { color: var(--warn); }
 	.block { display: grid; gap: 12px; margin-bottom: 16px; }
 	.block button { justify-self: start; }
 	.link { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }

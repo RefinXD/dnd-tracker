@@ -65,8 +65,10 @@ exist) and check out the older code.
 
 ### Finishing an imported character
 
-1. On **Players**, invite the player if they don't have an account yet.
-2. Open the draft from the home page, pick the player and choose **Send to player**. Only you and they can see it.
+1. On **Players**, make an invite for the character. The player gets the draft as soon as they join. Only you and they can
+   see it.
+2. If they already have an account, open the draft from the home page, pick the player and choose **Send to player**.
+   Players without a character are also listed at the top of your home page.
 3. The player fills in what's open and sends it back, with a note if they like. **Take it back** ends that early and keeps
    what they saved.
 4. Review what they changed, then accept it or return it with a note.
@@ -113,8 +115,9 @@ No email service is needed: invites and password resets are links you send to pl
 
 ### Inviting players
 
-Open **Players** in the header (DM only) and choose **Create invite link**. Send the link to one player privately. On
-that page they choose a username and password, and the link stops working. Links expire after 7 days, and unused
+Open **Players** in the header (DM only), pick the character the invite is for, if there is one, and choose **Create
+invite link**. Send the link to one player privately. On that page they choose a username and password, and the link stops
+working. Their home page then shows what to do next, until their character is accepted. Links expire after 7 days, and unused
 ones can be revoked on the same page.
 
 ### Forgotten passwords

@@ -2,6 +2,7 @@
 	import { ABILITIES, ABILITY_NAMES } from '#lib/rules/data.ts';
 	import { enhance } from '$app/forms';
 	import Mark, { PROFICIENCY, type Proficiency } from '#lib/characters/Mark.svelte';
+	import DraftTips from '#lib/characters/DraftTips.svelte';
 	import SettleForm from '#lib/characters/SettleForm.svelte';
 	import SpellLink from '#lib/library/SpellLink.svelte';
 	import SpellPanel from '#lib/library/SpellPanel.svelte';
@@ -155,6 +156,7 @@
 	{/if}
 
 	{#if data.draft && filling}
+		{#if data.draft.sections.length}<DraftTips hidden={data.tipsHidden} spells={data.draft.sections.some((x) => x.fields.some((f) => f.kind !== 'number' && f.options.some((o) => o.level !== undefined)))} />{/if}
 		{#key data.draft.version}
 			<SettleForm sections={data.draft.sections} note={data.draft.playerNote} result={form} />
 		{/key}

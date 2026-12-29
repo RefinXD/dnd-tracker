@@ -148,6 +148,29 @@ export function setOwner(campaignId: string, id: string, ownerId: string | null)
 	return 'saved';
 }
 
+// ---- Characters nobody plays, and players without one ----
+
+/** Characters that can be given to someone: drafts the DM has, and accepted ones without a player. */
+export const unclaimed = (campaignId: string) =>
+	listParty(campaignId)
+		.filter(({ character: c, draft }) => !c.ownerId && !c.isSample && (c.build || draft))
+		.map(({ character: c }) => ({ id: c.id, name: c.name }));
+
+/** Gives an unclaimed character to a player: a draft to fill in, or an accepted one to play. */
+export function giveCharacter(campaignId: string, id: string, playerId: string): 'given' | 'gone' | 'no-such-player' {
+	return db.transaction(() => {
+		if (!unclaimed(campaignId).some((c) => c.id === id)) return 'gone';
+		if (!members(campaignId).some((m) => m.id === playerId && m.role === 'player')) return 'no-such-player';
+		const done = getCharacter(campaignId, id)?.draft ? sendToPlayer(campaignId, id, playerId) : setOwner(campaignId, id, playerId);
+		return done === 'sent' || done === 'saved' ? 'given' : 'gone';
+	});
+}
+
+export function playersWithout(campaignId: string) {
+	const owners = new Set(listParty(campaignId).map((c) => c.character.ownerId));
+	return members(campaignId).filter((m) => m.role === 'player' && !owners.has(m.id));
+}
+
 /** People who can own a character, for the picker. */
 export const members = (campaignId: string) => db.select({ id: users.id, name: users.name, role: users.role }).from(users).where(eq(users.campaignId, campaignId)).orderBy(desc(users.role), asc(users.name)).all();
 

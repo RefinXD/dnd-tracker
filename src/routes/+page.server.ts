@@ -1,10 +1,13 @@
+import { fail } from '@sveltejs/kit';
+import { checklist } from '#lib/onboarding.ts';
 import { CLASSES } from '#lib/rules/index.ts';
 import type { Build } from '#lib/rules/types.ts';
 import { requireUser } from '#lib/server/auth/guard.ts';
+import { hiddenHelp, openInvites, setHidden } from '#lib/server/auth/store.ts';
 import { loadContent } from '#lib/server/content.ts';
 import { reviewBuild } from '#lib/server/party/core.ts';
-import { canSee, listParty } from '#lib/server/party/store.ts';
-import type { PageServerLoad } from './$types';
+import { canSee, giveCharacter, listParty, playersWithout, unclaimed } from '#lib/server/party/store.ts';
+import type { Actions, PageServerLoad } from './$types';
 
 export const load = (({ locals }) => {
 	const me = requireUser(locals);
@@ -29,5 +32,34 @@ export const load = (({ locals }) => {
 		const r = reviewBuild(draft, lookup, imported);
 		return [{ yours: dm ? holder === 'dm' : holder === 'player', owner, state, holder, id: c.id, name: c.name, line: line(draft), differences: r.differences.length, toSettle: r.toSettle.length, problems: r.problems.length }];
 	}).sort((a, b) => Number(b.yours) - Number(a.yours) || Number(b.state === 'submitted') - Number(a.state === 'submitted'));
-	return { party, drafts, dm };
+
+	const mine = dm ? [] : all.filter((c) => c.character.ownerId === me.id).map(({ character: c, draft, state, holder, imported }) => {
+		const r = draft && reviewBuild(draft, lookup, imported);
+		return { id: c.id, name: c.name, accepted: !!c.build, state, holder, open: r ? r.toSettle.length + r.problems.length : 0 };
+	});
+	const promised = new Set(dm ? openInvites(me.campaignId).map((i) => i.characterId) : []);
+	return {
+		party,
+		drafts,
+		dm,
+		name: me.name,
+		waiting: !dm && !mine.length,
+		steps: hiddenHelp(me.id).includes('checklist') ? null : checklist(mine),
+		without: dm ? playersWithout(me.campaignId).map(({ id, name }) => ({ id, name })) : [],
+		unclaimed: dm ? unclaimed(me.campaignId).map((c) => ({ ...c, promised: promised.has(c.id) })) : []
+	};
 }) satisfies PageServerLoad;
+
+export const actions = {
+	hide: ({ locals }) => {
+		setHidden(requireUser(locals).id, 'checklist', true);
+	},
+	give: async ({ locals, request }) => {
+		const me = requireUser(locals);
+		if (me.role !== 'dm') return fail(403, { problem: 'Only the DM can do this.' });
+		const form = await request.formData();
+		const result = giveCharacter(me.campaignId, String(form.get('character') ?? ''), String(form.get('player') ?? ''));
+		if (result === 'gone') return fail(400, { problem: 'Pick a character that nobody plays yet.' });
+		if (result === 'no-such-player') return fail(400, { problem: 'That player is no longer in the campaign.' });
+	}
+} satisfies Actions;

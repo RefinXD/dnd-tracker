@@ -1,6 +1,7 @@
 // Database side of login: users, invites, reset links and sessions through Drizzle.
 import { and, eq, gt, isNull, lte } from 'drizzle-orm';
 import { db, schema } from '../db/index.ts';
+import type { Hideable } from '../../onboarding.ts';
 import {
 	InviteRace,
 	dummyHash,
@@ -143,10 +144,10 @@ export function deleteSession(token: string, secret: string) {
 
 // ---- Invites, for the DM's Players page ----
 
-export function createInvite(campaignId: string, createdBy: string, secret: string, now = new Date()) {
+export function createInvite(campaignId: string, createdBy: string, secret: string, characterId: string | null = null, now = new Date()) {
 	const token = randomToken();
 	const expiresAt = inviteExpiry(now);
-	db.insert(schema.invites).values({ token: hashToken(token, secret), campaignId, createdBy, expiresAt }).run();
+	db.insert(schema.invites).values({ token: hashToken(token, secret), campaignId, createdBy, characterId, expiresAt }).run();
 	return { token, expiresAt };
 }
 
@@ -157,10 +158,11 @@ export function findInvite(token: string, secret: string) {
 
 /** Invites nobody has used yet that haven't expired. The table only holds hashes, so links can't be shown again. */
 export function openInvites(campaignId: string, now = new Date()) {
-	const { invites } = schema;
+	const { invites, characters } = schema;
 	return db
-		.select({ id: invites.token, expiresAt: invites.expiresAt, createdAt: invites.createdAt })
+		.select({ id: invites.token, expiresAt: invites.expiresAt, createdAt: invites.createdAt, characterId: invites.characterId, character: characters.name, taken: characters.ownerId })
 		.from(invites)
+		.leftJoin(characters, eq(invites.characterId, characters.id))
 		.where(and(eq(invites.campaignId, campaignId), isNull(invites.usedBy), gt(invites.expiresAt, now)))
 		.all();
 }
@@ -209,6 +211,17 @@ export async function useReset(token: string, password: string, secret: string, 
 		tx.update(users).set({ passwordHash }).where(eq(users.id, link.userId)).run();
 		tx.delete(sessions).where(eq(sessions.userId, link.userId)).run();
 		return link.userId;
+	});
+}
+
+// ---- Help a player has hidden ----
+
+export const hiddenHelp = (userId: string): Hideable[] => db.select({ hidden: schema.users.hidden }).from(schema.users).where(eq(schema.users.id, userId)).get()?.hidden ?? [];
+
+export function setHidden(userId: string, what: Hideable, hide: boolean) {
+	db.transaction((tx) => {
+		const others = hiddenHelp(userId).filter((h) => h !== what);
+		tx.update(schema.users).set({ hidden: hide ? [...others, what] : others }).where(eq(schema.users.id, userId)).run();
 	});
 }
 

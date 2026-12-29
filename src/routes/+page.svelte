@@ -1,7 +1,56 @@
 <script lang="ts">
-	let { data } = $props();
+	import { enhance } from '$app/forms';
+	let { data, form } = $props();
 	const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 </script>
+
+{#if data.waiting}
+	<section class="card start">
+		<h2>You're in, {data.name}</h2>
+		<p>The DM still has to give you a character. It will show up here, with what to do next.</p>
+	</section>
+{:else if data.steps}
+	<section class="card start" aria-labelledby="start">
+		<div class="top">
+			<h2 id="start">Welcome, {data.name}</h2>
+			<form method="POST" action="?/hide" {@attach enhance()}><button class="compact">Hide this</button></form>
+		</div>
+		<ol>
+			{#each data.steps as s (s.label)}
+				<li class={s.state} aria-current={s.state === 'now' ? 'step' : undefined}>
+					<span class="dot" aria-hidden="true">{s.state === 'done' ? '✓' : ''}</span>
+					<span>{s.label}{#if s.state === 'done'}<span class="hear"> (done)</span>{/if}</span>
+					{#if s.link}<a class="button primary compact" href={s.link.href}>{s.link.text}</a>{/if}
+				</li>
+			{/each}
+		</ol>
+	</section>
+{/if}
+
+{#if data.without.length}
+	<section class="card start" aria-labelledby="without">
+		<h2 id="without">{data.without.length === 1 ? 'This player needs' : 'These players need'} a character</h2>
+		{#if form?.problem}<p class="bad" role="alert">{form.problem}</p>{/if}
+		<ul class="without">
+			{#each data.without as p (p.id)}
+				<li>
+					<strong>{p.name}</strong>
+					{#if data.unclaimed.length}
+						<form method="POST" action="?/give" {@attach enhance()}>
+							<input type="hidden" name="player" value={p.id} />
+							<select name="character" aria-label="Character for {p.name}" required>
+								<option value="">Pick a character</option>
+								{#each data.unclaimed as c (c.id)}<option value={c.id}>{c.name}{c.promised ? ' (has an open invite)' : ''}</option>{/each}
+							</select>
+							<button>Give</button>
+						</form>
+					{/if}
+				</li>
+			{/each}
+		</ul>
+		{#if !data.unclaimed.length}<p class="mut">Every character has a player. The README explains how to import more.</p>{/if}
+	</section>
+{/if}
 
 {#if data.drafts.length}
 	<section aria-labelledby="drafts">
@@ -30,7 +79,7 @@
 <h1>The party</h1>
 
 {#if data.party.length === 0}
-	<p class="card mut empty">{!data.dm ? "The DM hasn't added any characters yet." : data.drafts.length ? 'No characters yet. Accept a draft and it appears here.' : 'No characters yet. The README explains how to import them.'}</p>
+	<p class="card mut empty">{!data.dm ? 'Nobody\'s character is accepted yet. Each one appears here once the DM accepts it.' : data.drafts.length ? 'No characters yet. Accept a draft and it appears here.' : 'No characters yet. The README explains how to import them.'}</p>
 {:else}
 	<ul class="grid">
 		{#each data.party as c (c.id)}
@@ -75,4 +124,19 @@
 	.stats span { display: grid; font-size: var(--small); color: var(--mut); }
 	.stats b { font-family: var(--serif); font-weight: 500; font-size: 24px; line-height: 1.2; color: var(--ink); }
 	.empty { margin-top: 16px; }
+
+	.start { display: grid; gap: 12px; margin-bottom: 32px; }
+	.start p { margin: 0; }
+	.top { display: flex; gap: 12px; justify-content: space-between; align-items: center; }
+	ol, .without { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+	ol li { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; min-height: 32px; color: var(--mut); }
+	.now { color: var(--ink); font-weight: 500; }
+	.dot { flex: none; display: grid; place-content: center; width: 24px; height: 24px; border: 1px solid var(--line); border-radius: 50%; font-size: var(--small); }
+	.done .dot { color: var(--acc); border-color: var(--acc); }
+	.now .dot { border: 7px solid var(--acc); }
+	.hear { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+	.without li, .without form { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+	.without strong { flex: 0 1 200px; overflow-wrap: anywhere; }
+	.without select { width: auto; }
+	@media (max-width: 600px) { ol li a { margin-left: 36px; } }
 </style>
