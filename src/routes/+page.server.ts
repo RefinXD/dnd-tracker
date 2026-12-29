@@ -21,7 +21,7 @@ export const load = (({ locals }) => {
 		.filter((c) => !c.draft)
 		.map(({ character: c, owner, imported }) => {
 			if (!c.build) return { id: c.id, name: c.name, isSample: c.isSample, owner, pending: true as const };
-			const { sheet, problems, toSettle } = reviewBuild(c.build, lookup, imported);
+			const { sheet, problems, toSettle } = reviewBuild(c.build, lookup, imported, c.items);
 			return { id: c.id, name: c.name, isSample: c.isSample, owner, pending: false as const, line: line(c.build), hp: sheet.hp, ac: sheet.ac, passivePerception: sheet.passive.perception, problems: problems.length, toSettle: toSettle.length };
 		});
 
@@ -29,12 +29,12 @@ export const load = (({ locals }) => {
 	const drafts = all.flatMap((item) => {
 		const { character: c, draft, imported, owner, state, holder } = item;
 		if (!draft || !canSee(me, item)) return [];
-		const r = reviewBuild(draft, lookup, imported);
+		const r = reviewBuild(draft, lookup, imported, c.items);
 		return [{ yours: dm ? holder === 'dm' : holder === 'player', owner, state, holder, id: c.id, name: c.name, line: line(draft), differences: r.differences.length, toSettle: r.toSettle.length, problems: r.problems.length }];
 	}).sort((a, b) => Number(b.yours) - Number(a.yours) || Number(b.state === 'submitted') - Number(a.state === 'submitted'));
 
 	const mine = dm ? [] : all.filter((c) => c.character.ownerId === me.id).map(({ character: c, draft, state, holder, imported }) => {
-		const r = draft && reviewBuild(draft, lookup, imported);
+		const r = draft && reviewBuild(draft, lookup, imported, c.items);
 		return { id: c.id, name: c.name, accepted: !!c.build, state, holder, open: r ? r.toSettle.length + r.problems.length : 0 };
 	});
 	const promised = new Set(dm ? openInvites(me.campaignId).map((i) => i.characterId) : []);

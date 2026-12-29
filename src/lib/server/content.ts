@@ -22,7 +22,7 @@ export function loadContent(campaignId = CAMPAIGN_ID) {
 	return { lookup: makeLookup(entries), row: (id: string) => byId.get(id), catalog: () => entries };
 }
 
-const BUILDER_TYPES: Entry['type'][] = ['species', 'lineage', 'background', 'feat', 'spell', 'subclass', 'class-option', 'equipment'];
+const BUILDER_TYPES: Entry['type'][] = ['species', 'lineage', 'background', 'feat', 'spell', 'subclass', 'class-option', 'equipment', 'magic-item'];
 /** What an entry's own page shows and the rules don't read. A new field like that has to be added here to compile. */
 const SHOWN_ONLY: Record<Exclude<keyof EntryData, keyof Entry>, true> = {
 	castingTime: true, range: true, components: true, duration: true, concentration: true,
@@ -39,6 +39,7 @@ export function builderEntries(campaignId: string): Entry[] {
 		.all();
 	return rows
 		.map(toEntry)
-		.filter((e) => e.type !== 'equipment' || e.weapon || e.armor)
+		// Weapons for the masteries, and anything that can be worn. A magic weapon isn't a kind of weapon to master.
+		.filter((e) => (e.type !== 'equipment' && e.type !== 'magic-item') || e.armor || e.shield || (e.type === 'equipment' && e.weapon))
 		.map((e) => Object.fromEntries(Object.entries(e).filter(([key]) => !Object.hasOwn(SHOWN_ONLY, key))) as unknown as Entry);
 }

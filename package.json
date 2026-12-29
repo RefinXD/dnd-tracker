@@ -32,6 +32,7 @@
 		"import-characters": "tsx scripts/import-characters.ts",
 		"tag-spells": "tsx scripts/tag-spells.ts",
 		"fill-feats": "tsx scripts/fill-feats.ts",
+		"read-equipment": "tsx scripts/read-equipment.ts",
 		"backup": "node --env-file-if-exists=.env --import tsx scripts/backup.ts",
 		"create-dm": "tsx scripts/create-dm.ts"
 	},

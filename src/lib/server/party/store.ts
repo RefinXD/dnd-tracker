@@ -6,6 +6,7 @@ import { loadContent } from '../content.ts';
 import type { Build } from '../../rules/types.ts';
 import type { Imported } from '../db/schema.ts';
 import { mergeAllowed, reviewBuild } from './core.ts';
+import { readItems } from './read-items.ts';
 import { applyAnswers } from './settle.ts';
 
 const { characters, changeRequests, users } = schema;
@@ -45,8 +46,18 @@ export function listParty(campaignId: string) {
 export type Listed = ReturnType<typeof listParty>[number];
 export const getCharacter = (campaignId: string, id: string) => listParty(campaignId).find((c) => c.character.id === id);
 
+/** Who is asking. */
+export interface Me {
+	id: string;
+	role: string;
+	campaignId: string;
+}
+
 /** Players see accepted characters, and their own drafts. */
-export const canSee = (me: { id: string; role: string }, c: Listed) => !c.draft || me.role === 'dm' || c.character.ownerId === me.id;
+export const canSee = (me: Pick<Me, 'id' | 'role'>, c: Listed) => !c.draft || me.role === 'dm' || c.character.ownerId === me.id;
+
+/** Who changes what an accepted character carries: its player and the DM. */
+export const canManage = (me: Pick<Me, 'id' | 'role'>, c: Listed) => !!c.character.build && !c.draft && (me.role === 'dm' || c.character.ownerId === me.id);
 
 /** Identifies a build, so that what the DM accepts is what they looked at. */
 export const versionOf = (b: Build) => createHash('sha256').update(JSON.stringify(b)).digest('hex').slice(0, 16);
@@ -98,7 +109,7 @@ export function saveAnswers(campaignId: string, id: string, playerId: string, fo
 		const imported = { ...c.imported, playerNote: note };
 		tx.update(changeRequests).set({ proposed: answered.build, imported }).where(theImport(id)).run();
 		tx.update(characters).set({ updatedAt: new Date() }).where(eq(characters.id, id)).run();
-		const r = reviewBuild(answered.build, lookup, imported);
+		const r = reviewBuild(answered.build, lookup, imported, c.character.items);
 		return { ok: true, open: r.toSettle.length + r.problems.length };
 	});
 }
@@ -130,7 +141,7 @@ export function acceptDraft(campaignId: string, id: string, ownerId: string | nu
 		if (c.holder === 'player') return 'with-player';
 		if (versionOf(c.draft) !== version) return 'changed';
 		if (!isMember(campaignId, ownerId)) return 'no-such-player';
-		if (!reviewBuild(c.draft, loadContent(campaignId).lookup, c.imported).canAccept) return 'blocked';
+		if (!reviewBuild(c.draft, loadContent(campaignId).lookup, c.imported, c.character.items).canAccept) return 'blocked';
 		const now = new Date();
 		tx.update(characters).set({ build: c.draft, ownerId, updatedAt: now }).where(eq(characters.id, id)).run();
 		tx.update(changeRequests).set({ state: 'approved', decidedAt: now }).where(theImport(id)).run();
@@ -191,7 +202,9 @@ export function saveDraft(campaignId: string, c: ImportedCharacter): 'added' | '
 			.where(and(eq(characters.campaignId, campaignId), eq(changeRequests.kind, 'import'), sql`json_extract(${changeRequests.imported}, '$.key') = ${c.imported.key}`))
 			.orderBy(desc(changeRequests.createdAt))
 			.get()?.request;
-		const text = { name: c.build.name, equipment: c.equipment, notes: c.notes };
+		const { lookup, catalog } = loadContent(campaignId);
+		const { items, rest } = readItems(c.equipment, c.build, { lookup, catalog: catalog() });
+		const text = { name: c.build.name, items, equipment: rest, notes: c.notes };
 		if (!old) {
 			const id = crypto.randomUUID();
 			tx.insert(characters).values({ id, campaignId, ...text }).run();

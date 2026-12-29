@@ -10,7 +10,7 @@ import type { EntryData } from '../db/schema.ts';
 
 process.env.DATABASE_PATH = ':memory:';
 const { db, schema } = await import('../db/index.ts');
-const { loadContent } = await import('../content.ts');
+const { builderEntries, loadContent } = await import('../content.ts');
 const { getCharacter, saveDraft, versionOf } = await import('./store.ts');
 const { changeItem, itemChoices, itemChangeFrom, readAllEquipment, setAcBonus } = await import('./equipment.ts');
 const { readItems } = await import('./read-items.ts');
@@ -276,6 +276,13 @@ test('searching for something to add', () => {
 	for (const q of ['', '  ', 'orc', 'moon', '%']) assert.deepEqual(itemChoices(C, q), [], q);
 	for (let i = 0; i < 25; i++) entry(`bead-${i}`, 'equipment', `Bead ${i}`);
 	assert.equal(itemChoices(C, 'BEAD').length, 20);
+});
+
+test('the builder’s page gets what can be worn, and no magic weapons to master', () => {
+	entry('moon-blade', 'magic-item', 'Moon Blade', weapon('martial'));
+	entry('moon-mail', 'magic-item', 'Moon Mail', { armor: { base: 13, dexCap: 2 } });
+	const ids = builderEntries(C).filter((e) => e.type === 'equipment' || e.type === 'magic-item').map((e) => e.id);
+	assert.deepEqual(ids.sort(), ['chain-mail', 'dagger', 'half-plate', 'leather', 'light-hammer', 'moon-mail', 'padded', 'shield', 'studded']);
 });
 
 test('a posted form becomes a change', () => {
