@@ -142,6 +142,11 @@ test('a cantrip with a saving throw', () => {
 	assert.deepEqual(flame, { name: 'Sacred Flame', save: { ability: 'dex', dc: 13 }, damage: '1d8 radiant', range: '60 ft.', notes: [], spellId: 'sacred-flame' });
 });
 
+test('Potent Spellcasting is a note, since the app does not know whether it was chosen', () => {
+	const notes = (level: number) => attack(hero('cleric', level, { baseScores: s(10, 10, 10, 10, 16, 10), spells: picks('cleric', 'sacred-flame') }), 'Sacred Flame').notes;
+	assert.deepEqual([notes(6), notes(7)], [[], ['Potent Spellcasting, if you chose it: +3 damage']]);
+});
+
 test('a cantrip that is cast before it is thrown is in both places', () => {
 	const druid = act(hero('druid', 1, { spells: picks('druid', 'produce-flame') }));
 	assert.deepEqual([druid.attacks[0].range, druid.attacks[0].notes], ['60 ft.', ['cast it first, as a bonus action']]);
@@ -191,6 +196,8 @@ test('Pact of the Blade is a note, since the app does not know which weapon it i
 	assert.deepEqual([warlock(16).hit, warlock(16).notes], [0, ['not proficient', 'as your pact weapon: +6 to hit, 1d8+3']]);
 	const strongOne = attack(hero('warlock', 5, { ...strong, options: [knows('Pact of the Blade')] }), 'Dagger', [item('dagger')]);
 	assert.deepEqual(strongOne.notes, []);
+	const twice = hero('warlock', 5, { ...strong, options: [knows('Pact of the Blade'), knows('Thirsting Blade')] });
+	assert.deepEqual([attack(twice, 'Dagger', [item('dagger')]).notes, act(twice).times], [['Thirsting Blade: two attacks with your pact weapon'], 1]);
 });
 
 test('a weapon without damage in the library, and a magic item that counts as a weapon', () => {

@@ -138,10 +138,12 @@ export function actionsFor(b: Worn, items: Item[] | null, sheet: Sheet, { lookup
 		if (!damage) notes.unshift('the library has no damage for it');
 		if (!trained) notes.unshift('not proficient');
 		// Nobody writes down which weapon is the pact weapon. Bonding needs a melee weapon or a magic one.
-		if (invocation('Pact of the Blade') && (!w.ranged || bonus) && (mods.cha > mods[ability] || !trained)) {
+		const pact = invocation('Pact of the Blade') && (!w.ranged || !!bonus);
+		if (pact && (mods.cha > mods[ability] || !trained)) {
 			const score = Math.max(mods.cha, mods[ability]);
 			notes.push(`as your pact weapon: ${signed(score + proficiency + bonus)} to hit${one ? `, ${plus(one, score + bonus)}` : ''}`);
 		}
+		if (pact && invocation('Thirsting Blade')) notes.push(`Thirsting Blade: ${invocation('Devouring Blade') ? 'three' : 'two'} attacks with your pact weapon`);
 		return {
 			name: `${item.name}${bonus ? `, +${bonus}` : ''}`,
 			hit: mods[ability] + (trained ? proficiency : 0) + bonus + (w.ranged && feats.has('Archery') ? 2 : 0),
@@ -189,6 +191,9 @@ export function actionsFor(b: Worn, items: Item[] | null, sheet: Sheet, { lookup
 		const blasts = b.options.filter((o) => o.group === 'invocation' && /^Agonizing Blast\b/.test(o.name)).map((o) => /\((.+)\)$/.exec(o.name)?.[1].toLowerCase());
 		const agonizing = classId === 'warlock' && blasts.includes(name.toLowerCase());
 		if (classId === 'warlock' && !agonizing && blasts.includes(undefined)) notes.push('Agonizing Blast adds Charisma to one cantrip');
+
+		const potent = b.classes.some((c) => c.classId === classId && (classId === 'cleric' || classId === 'druid') && c.level >= 7); // Divine or Primal Strike is the other choice
+		if (potent && mods.wis > 0) notes.push(`Potent Spellcasting, if you chose it: +${mods.wis} damage`);
 
 		return {
 			name,
