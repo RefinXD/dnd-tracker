@@ -1,5 +1,6 @@
 // Derived numbers. Pure functions of a Build plus the content lookup.
-import { ABILITIES, ABILITY_NAMES, CLASSES, FULL_SLOTS, ORDER_SKILLS, ORDER_TRAINING, PACT_SLOTS, SKILLS } from './data.ts';
+import { ABILITIES, ABILITY_NAMES, CLASSES, FULL_SLOTS, MAGIC_INITIATE, ORDER_SKILLS, ORDER_TRAINING, PACT_SLOTS, SKILLS } from './data.ts';
+import { optionKey } from './lookup.ts';
 import type { Ability, ArmorKind, Build, CasterKind, Effects, Entry, Lookup, Scores, Worn } from './types.ts';
 
 export const mod = (score: number) => Math.floor((score - 10) / 2);
@@ -35,12 +36,22 @@ export function expertSkills(b: Build, lookup: Lookup): Set<string> {
 
 const total = (effects: Effects[], pick: (e: Effects) => number | undefined) => effects.reduce((n, e) => n + (pick(e) ?? 0), 0);
 
-/** Ability scores after the background's bonuses and feat increases (uncapped; the checker reports anything too high). */
-export function finalScores(b: Build, lookup: Lookup): Scores {
+/** Ability scores after the background's bonuses and feat increases, before what a class adds at level 20. */
+export function raisedScores(b: Build, lookup: Lookup): Scores {
 	const s = { ...b.baseScores };
 	for (const a of ABILITIES) {
 		s[a] += b.backgroundBonuses[a] ?? 0;
 		for (const f of b.feats) s[a] += (f.asi?.[a] ?? 0) + (lookup(f.featId)?.effects?.abilities?.[a] ?? 0);
+	}
+	return s;
+}
+
+/** The scores on the sheet. An increase that goes too high still counts: the checker reports it. */
+export function finalScores(b: Build, lookup: Lookup): Scores {
+	const s = raisedScores(b, lookup);
+	for (const { classId, level } of b.classes) {
+		const capstone = level >= 20 ? CLASSES[classId]?.capstone : undefined;
+		if (capstone) for (const a of ABILITIES) s[a] = Math.max(s[a], Math.min(capstone.max, s[a] + (capstone.by[a] ?? 0)));
 	}
 	return s;
 }
@@ -204,6 +215,14 @@ export function grantedSpells(b: Build, lookup: Lookup): Granted[] {
 	return out;
 }
 
+/** Everything that can have given this character a spell, in each way `grantedBy` can say it. Magic Initiate gives none without its list. */
+export function givers(b: Build, lookup: Lookup): Set<string> {
+	const ids = [b.speciesId, b.lineageId, b.backgroundId, ...b.classes.map((c) => c.subclassId), ...b.feats.map((f) => f.featId)].filter((id) => id !== undefined);
+	const lists = b.feats.flatMap((f) => (f.featId === MAGIC_INITIATE && f.spellList ? [`${MAGIC_INITIATE}:${f.spellList}`] : []));
+	const options = b.options.flatMap((o) => [o.name, lookup(optionKey(o.group, o.name))?.name ?? o.name]);
+	return new Set([...ids.filter((id) => id !== MAGIC_INITIATE), ...lists, ...ids.flatMap((id) => lookup(id)?.name ?? []), ...options]);
+}
+
 /** The numbers on the sheet. Give it the build as `wear` returns it, or armor class and speed go by the import. */
 export function computeSheet(b: Worn, lookup: Lookup): Sheet {
 	const level = totalLevel(b);
@@ -214,7 +233,11 @@ export function computeSheet(b: Worn, lookup: Lookup): Sheet {
 	const effects = entryEffects(b, lookup);
 
 	const raisedSaves = b.feats.filter((f) => lookup(f.featId)?.saveFromRaise).flatMap((f) => ABILITIES.filter((a) => f.asi?.[a]));
-	const saveProf = new Set<Ability>([...(CLASSES[b.classes[0]?.classId]?.saves ?? []), ...effects.flatMap((e) => e.saveProficiencies ?? []), ...raisedSaves]);
+	const laterSaves = b.classes.flatMap(({ classId, level }) => {
+		const later = CLASSES[classId]?.laterSaves;
+		return later && level >= later.level ? later.saves : [];
+	});
+	const saveProf = new Set<Ability>([...(CLASSES[b.classes[0]?.classId]?.saves ?? []), ...laterSaves, ...effects.flatMap((e) => e.saveProficiencies ?? []), ...raisedSaves]);
 	const saves = Object.fromEntries(
 		ABILITIES.map((a) => {
 			const p = saveProf.has(a);

@@ -2,7 +2,7 @@
 // What is legal comes from the rules checker. Kept free of the server and the database. Tested in ./builder.test.ts.
 import {
 	ABILITIES, ABILITY_NAMES, ASI_FEAT, CLASSES, FIXED_OPTIONS, MAGIC_INITIATE, MAGIC_INITIATE_LISTS, SKILLS, SUBCLASS_LEVEL,
-	canMaster, casterOf, checkBuild, expertSkills, expertisePicks, featPrereqProblems, featSpells, finalScores, grantedSpells, maxSpellLevel, onSpellList, optionCount, optionKey, optionNeeds, problems,
+	canMaster, casterOf, checkBuild, expertSkills, expertisePicks, featPrereqProblems, featSpells, grantedSpells, maxSpellLevel, momentOf, onSpellList, optionCount, optionKey, optionNeeds, problems,
 	raisesOf, scoresOverCap, skillPicks, skillProficiencies, skillsExceptFeatSkill, spellCounts, toSettle, totalLevel
 } from '../rules/index.ts';
 import type { Build, ClassLevel, Entry, FeatPick, Issue, Scores, SpellPick } from '../rules/types.ts';
@@ -178,23 +178,23 @@ export function describe(b: Build, content: Content): { sections: Section[]; pla
 		const background = lookup(b.backgroundId);
 		const given = background?.originFeat;
 		const only = given && (given.id === MAGIC_INITIATE && !given.spellList ? MAGIC_INITIATE_LISTS.map(initiate) : [[given.id, given.spellList].filter(Boolean).join(':')]);
-		slot('feat.background', `Origin feat from ${background?.name ?? 'the background'}`, from('background'), () => only?.map((id) => ({ id, name: featName(id, lookup) })) ?? originFeatOptions(content), ['feats.background'], !!only);
+		slot('feat.background', { from: 'background' }, `Origin feat from ${background?.name ?? 'the background'}`, from('background'), () => only?.map((id) => ({ id, name: featName(id, lookup) })) ?? originFeatOptions(content), ['feats.background'], !!only);
 
 		const species = lookup(b.speciesId);
 		const [want, own] = [species?.originFeats ?? 0, from('species')];
 		const slots = Math.max(want, own.length);
 		for (let n = 0; n < slots; n++)
-			slot(`feat.species.${n}`, `Origin feat ${slots > 1 ? `${n + 1} ` : ''}from ${species?.name ?? 'the species'}`, own.slice(n, n + 1), () => originFeatOptions(content), n === own.length || (own.length > want && n === slots - 1) ? ['feats.species'] : []);
+			slot(`feat.species.${n}`, { from: 'species' }, `Origin feat ${slots > 1 ? `${n + 1} ` : ''}from ${species?.name ?? 'the species'}`, own.slice(n, n + 1), () => originFeatOptions(content), n === own.length || (own.length > want && n === slots - 1) ? ['feats.species'] : []);
 
 		for (const c of classes) {
 			const rules = CLASSES[c.classId];
 			const mine = from('level', c.classId);
 			const levels = new Set([...(rules?.asiLevels ?? []).filter((l) => l <= c.level), ...mine.flatMap(({ f }) => f.classLevel ?? [])]);
 			for (const at of [...levels].sort((x, y) => x - y))
-				slot(`feat.${c.classId}.${at}`, `${className(c.classId)} ${at} feat`, mine.filter(({ f }) => f.classLevel === at), () => featsOfKind((kind) => !kind || kind === 'general' || (kind === 'epic-boon' && at >= 19)), [`feats.${c.classId}.${at}`]);
+				slot(`feat.${c.classId}.${at}`, { from: 'level', classId: c.classId, classLevel: at }, `${className(c.classId)} ${at} feat`, mine.filter(({ f }) => f.classLevel === at), () => featsOfKind((kind) => !kind || kind === 'general' || (kind === 'epic-boon' && at >= 19)), [`feats.${c.classId}.${at}`]);
 			const styles = from('fighting-style', c.classId);
 			if (styles.length || (rules?.fightingStyleLevel && c.level >= rules.fightingStyleLevel))
-				slot(`feat.${c.classId}.style`, `${className(c.classId)} Fighting Style`, styles, () => featsOfKind((kind) => kind === 'fighting-style'), [`feats.${c.classId}.fighting-style`]);
+				slot(`feat.${c.classId}.style`, { from: 'fighting-style', classId: c.classId }, `${className(c.classId)} Fighting Style`, styles, () => featsOfKind((kind) => kind === 'fighting-style'), [`feats.${c.classId}.fighting-style`]);
 		}
 
 		function featsOfKind(fits: (kind: Entry['featKind']) => boolean): Option[] {
@@ -205,17 +205,17 @@ export function describe(b: Build, content: Content): { sections: Section[]; pla
 		 * One place for a feat, then the choices inside it. A `given` feat is offered even when it's taken elsewhere.
 		 * Only a broken build has more than one feat in a place: the first is shown.
 		 */
-		function slot(name: string, label: string, [here, ...extra]: typeof feats, offer: () => Option[], about: string[], given = false) {
+		function slot(name: string, place: Pick<FeatPick, 'from' | 'classId' | 'classLevel'>, label: string, [here, ...extra]: typeof feats, offer: () => Option[], about: string[], given = false) {
 			const others = b.feats.filter((x) => x !== here?.f);
 			const rest = { ...b, feats: others };
-			const scores = finalScores(rest, lookup);
+			const then = momentOf(rest, place, lookup);
 			const value = featId(here?.f);
 			// Magic Initiate needs a new spell list each time; other feats repeat only if their entry says so.
 			const free = (id: string) => !others.some((x) => (id.includes(':') ? featId(x) === id : x.featId === id && !lookup(id)?.repeatable));
 			const options = offer().filter((o) => given || o.id === value || free(o.id)).map((o) => {
 				const feat = lookup(o.id.split(':')[0]);
-				const needs = feat && o.id !== value ? featPrereqProblems(feat, rest, scores, lookup).filter((p) => !p.warning) : [];
-				return needs.length ? { ...o, blocked: needs.map((p) => p.message).join(' and ') } : o;
+				const needs = feat && o.id !== value ? featPrereqProblems(feat, rest, then, lookup).filter((p) => !p.warning) : [];
+				return needs.length ? { ...o, blocked: needs.map((p) => p.message).join('; ') } : o;
 			});
 			select(name, label, value, options, UNDECIDED, { about, called: featName(value, lookup) });
 			for (const { key } of extra) places.set(key, { field: name });

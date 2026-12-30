@@ -229,7 +229,7 @@ test('a feat the character cannot take yet is offered last, with the reason', ()
 	const f = field(druid4, 'feat.druid.4', 'select');
 	assert.deepEqual(f.options.filter((o) => o.blocked), []); // Dexterity 14 is enough for Grappler
 	const clumsy = field({ ...druid4, baseScores: s(8, 8, 14, 8, 15, 12) }, 'feat.druid.4', 'select');
-	assert.deepEqual(clumsy.options.at(-1), { id: 'grappler', name: 'Grappler', blocked: 'needs Strength 13 or Dexterity 13' });
+	assert.deepEqual(clumsy.options.at(-1), { id: 'grappler', name: 'Grappler', blocked: 'needs Strength 13 or Dexterity 13, not 8 and 8' });
 	const noCaster = field({ ...fighter4, feats: fighter4.feats.slice(0, 2) }, 'feat.fighter.4', 'select');
 	assert.equal(optionOf(noCaster, 'war-caster')!.blocked, 'needs the ability to cast at least one spell');
 });
@@ -238,7 +238,7 @@ test('a picked option that breaks a rule stays, with the reason', () => {
 	const clumsy = withFeat(feat4('grappler', { asi: { dex: 1 } }), { baseScores: s(8, 8, 14, 8, 15, 12) });
 	const f = field(clumsy, 'feat.druid.4', 'select');
 	assert.equal(f.value, 'grappler');
-	assert.equal(optionOf(f, 'grappler')!.blocked, 'needs Strength 13 or Dexterity 13');
+	assert.equal(optionOf(f, 'grappler')!.blocked, 'needs Strength 13 or Dexterity 13, not 8 and 8');
 
 	const lost = field({ ...druid3, spells: picks('druid', 'c1', 'c2', 'w1', 'w2', 'w3', 'w4', 'w5', 'charm') }, 'prepared.druid', 'checks');
 	assert.ok(lost.picked.includes('charm'));

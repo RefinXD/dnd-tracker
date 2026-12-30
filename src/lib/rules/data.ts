@@ -43,7 +43,8 @@ export interface SkillPicks {
 export interface ClassRules {
 	name: string;
 	hitDie: number;
-	saves: [Ability, Ability];
+	saves: [Ability, Ability]; // as the starting class
+	laterSaves?: { level: number; saves: Ability[] }; // in any class of the character
 	caster: CasterKind;
 	castAbility?: Ability;
 	asiLevels: number[];
@@ -51,6 +52,7 @@ export interface ClassRules {
 	multiclass: Partial<Scores>[];
 	skills: SkillPicks; // as the starting class
 	multiclassSkills?: SkillPicks; // when added later
+	laterSkills?: SkillPicks & { level: number };
 	cantrips?: number[]; // by class level, index 0 = level 1
 	prepared?: number[];
 	expertise?: (SkillPicks & { level: number })[];
@@ -63,10 +65,13 @@ export interface ClassRules {
 	spells?: GrantedSpell[]; // always prepared
 	unarmored?: { ability: Ability; shield: boolean }; // AC without armor: 10 + Dexterity + ability
 	speed?: { bonus: number[]; needs: 'no-armor' | 'no-heavy-armor' };
+	capstone?: { by: Partial<Scores>; max: number }; // at level 20, on top of everything else
 }
 
 /** Every class picks its subclass at this level. */
 export const SUBCLASS_LEVEL = 3;
+/** Subclasses that give one more Fighting Style feat, by entry id, and the class level it comes at. */
+export const SUBCLASS_STYLES: Record<string, number> = { champion: 7 };
 export const ASI_FEAT = 'ability-score-improvement';
 export const MAGIC_INITIATE = 'magic-initiate';
 export const MAGIC_INITIATE_LISTS = ['cleric', 'druid', 'wizard'];
@@ -103,12 +108,14 @@ const FULL = [4, 5, 6, 7, 9, 10, 11, 12, 14, 15, 16, 16, 17, 17, 18, 18, 19, 20,
 const HALF = [2, 3, 4, 5, 6, 6, 7, 7, 9, 9, 10, 10, 11, 11, 12, 12, 14, 14, 15, 15];
 const TWO = from([1, 2]);
 const LIGHT_MEDIUM_SHIELD: ArmorKind[] = ['light', 'medium', 'shield'];
+const BARBARIAN_SKILLS = ['animal-handling', 'athletics', 'intimidation', 'nature', 'perception', 'survival'];
 
 export const CLASSES: Record<string, ClassRules> = {
 	barbarian: {
 		name: 'Barbarian', hitDie: 12, saves: ['str', 'con'], caster: 'none', asiLevels: ASI, multiclass: [{ str: 13 }],
 		armor: LIGHT_MEDIUM_SHIELD, multiclassArmor: ['shield'], martial: 'all', multiclassMartial: true,
-		skills: { count: 2, from: ['animal-handling', 'athletics', 'intimidation', 'nature', 'perception', 'survival'] },
+		skills: { count: 2, from: BARBARIAN_SKILLS }, laterSkills: { level: 3, count: 1, from: BARBARIAN_SKILLS },
+		capstone: { by: { str: 4, con: 4 }, max: 25 },
 		picks: { 'weapon-mastery': from([1, 2], [4, 3], [10, 4]) },
 		unarmored: { ability: 'con', shield: true },
 		speed: { bonus: from([5, 10]), needs: 'no-heavy-armor' }
@@ -118,7 +125,8 @@ export const CLASSES: Record<string, ClassRules> = {
 		armor: ['light'], multiclassArmor: ['light'],
 		skills: { count: 3 }, multiclassSkills: { count: 1 },
 		cantrips: from([1, 2], [4, 3], [10, 4]), prepared: FULL,
-		expertise: [{ level: 2, count: 2 }, { level: 9, count: 2 }]
+		expertise: [{ level: 2, count: 2 }, { level: 9, count: 2 }],
+		spells: [{ level: 20, spellId: 'power-word-heal' }, { level: 20, spellId: 'power-word-kill' }]
 	},
 	cleric: {
 		name: 'Cleric', hitDie: 8, saves: ['wis', 'cha'], caster: 'full', castAbility: 'wis', asiLevels: ASI, multiclass: [{ wis: 13 }],
@@ -145,6 +153,7 @@ export const CLASSES: Record<string, ClassRules> = {
 	monk: {
 		name: 'Monk', hitDie: 8, saves: ['str', 'dex'], caster: 'none', asiLevels: ASI, multiclass: [{ dex: 13 }, { wis: 13 }],
 		armor: [], multiclassArmor: [], martial: 'light',
+		laterSaves: { level: 14, saves: ABILITIES }, capstone: { by: { dex: 4, wis: 4 }, max: 25 },
 		skills: { count: 2, from: ['acrobatics', 'athletics', 'history', 'insight', 'religion', 'stealth'] },
 		unarmored: { ability: 'wis', shield: false },
 		speed: { bonus: from([2, 10], [6, 15], [10, 20], [14, 25], [18, 30]), needs: 'no-armor' }
@@ -171,6 +180,7 @@ export const CLASSES: Record<string, ClassRules> = {
 	rogue: {
 		name: 'Rogue', hitDie: 8, saves: ['dex', 'int'], caster: 'none', asiLevels: [4, 8, 10, 12, 16, 19], multiclass: [{ dex: 13 }],
 		armor: ['light'], multiclassArmor: ['light'], martial: 'finesse or light',
+		laterSaves: { level: 15, saves: ['wis', 'cha'] },
 		skills: { count: 4, from: ['acrobatics', 'athletics', 'deception', 'insight', 'intimidation', 'investigation', 'perception', 'persuasion', 'sleight-of-hand', 'stealth'] },
 		multiclassSkills: { count: 1, from: ['acrobatics', 'athletics', 'deception', 'insight', 'intimidation', 'investigation', 'perception', 'persuasion', 'sleight-of-hand', 'stealth'] },
 		expertise: [{ level: 1, count: 2 }, { level: 6, count: 2 }],
@@ -188,7 +198,8 @@ export const CLASSES: Record<string, ClassRules> = {
 		armor: ['light'], multiclassArmor: ['light'],
 		skills: { count: 2, from: ['arcana', 'deception', 'history', 'intimidation', 'investigation', 'nature', 'religion'] },
 		cantrips: from([1, 2], [4, 3], [10, 4]), prepared: [2, 3, 4, 5, 6, 7, 8, 9, 10, 10, 11, 11, 12, 12, 13, 13, 14, 14, 15, 15],
-		picks: { invocation: [1, 3, 3, 3, 5, 5, 6, 6, 7, 7, 7, 8, 8, 8, 9, 9, 9, 10, 10, 10] }
+		picks: { invocation: [1, 3, 3, 3, 5, 5, 6, 6, 7, 7, 7, 8, 8, 8, 9, 9, 9, 10, 10, 10] },
+		spells: [{ level: 9, spellId: 'contact-other-plane' }]
 	},
 	wizard: {
 		name: 'Wizard', hitDie: 6, saves: ['int', 'wis'], caster: 'full', castAbility: 'int', asiLevels: ASI, multiclass: [{ int: 13 }],

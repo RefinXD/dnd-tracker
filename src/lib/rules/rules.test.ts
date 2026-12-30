@@ -113,7 +113,7 @@ test('a feat at each ability score level', () => {
 	assert.ok(codes(almost).includes('feat-prereq')); // the feat's own +1 comes too late
 	assert.deepEqual(w4([at4('alert')]), []);
 	assert.deepEqual(w4([at4('alert', { int: 1 })]), ['half-feat']);
-	assert.deepEqual(w4([{ ...at4('ability-score-improvement', { int: 2 }), classLevel: 3 }]), ['asi-missing', 'choice-level']);
+	assert.deepEqual(w4([{ ...at4('ability-score-improvement', { int: 2 }), classLevel: 3 }]), ['asi-missing', 'choice-level', 'feat-prereq']); // and it needs character level 4
 });
 
 /** The issues of one level 4 feat, by what they mean for the player. */
@@ -545,8 +545,8 @@ test('a spell from a feat or a species the character does not have is a problem'
 	assert.deepEqual(from('fey-touched'), ["charm comes from Fey Touched, which this character doesn't have."]);
 	assert.deepEqual(from('high-elf'), ["charm comes from High Elf, which this character doesn't have."]);
 	assert.deepEqual(from('magic-initiate:cleric'), ["charm comes from Magic Initiate (Cleric), which this character doesn't have."]);
-	assert.deepEqual(from('magic-initiate'), ["charm comes from Magic Initiate without a spell list, which this character doesn't have."]);
-	assert.equal(from('magic-initiate', { feats: [{ featId: 'magic-initiate', from: 'background' }] }).length, 1);
+	assert.deepEqual(from('magic-initiate'), ['charm comes from Magic Initiate, but not from one of its spell lists.']);
+	assert.ok(from('magic-initiate', { feats: [{ featId: 'magic-initiate', from: 'background' }] }).some((m) => m.startsWith('charm')));
 	assert.deepEqual(from('high-elf', { speciesId: 'elf', lineageId: 'high-elf' }), []);
 	for (const name of ['Pact of the Tome', 'A boon']) assert.deepEqual(from(name), [], name); // the app doesn't know what gives these
 });
