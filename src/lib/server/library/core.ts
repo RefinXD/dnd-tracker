@@ -3,8 +3,8 @@
 import { randomBytes } from 'node:crypto';
 import { ABILITIES, CLASSES, MAGIC_INITIATE, MAGIC_INITIATE_LISTS, SKILLS } from '../../rules/data.ts';
 import { armorKind } from '../../rules/gear.ts';
-import type { Ability, Armor, ArmorKind, Build, Effects, Entry, GrantedSpell, Item, Scores, Weapon } from '../../rules/types.ts';
-import { ARMOR_KINDS, FEAT_KINDS, FIELDS, MASTERIES, OPTION_CLASS, RARITIES, SCHOOLS, SPELL_PICKS, WEAPON_KINDS, WEAPON_PROPERTIES, type EntryType, type FormValues } from '../../library/fields.ts';
+import type { Ability, ActionKind, Armor, ArmorKind, Build, Effects, Entry, GrantedSpell, Item, Scores, Weapon } from '../../rules/types.ts';
+import { ACTION_KINDS, ARMOR_KINDS, FEAT_KINDS, FIELDS, MASTERIES, OPTION_CLASS, RARITIES, SCHOOLS, SPELL_PICKS, WEAPON_KINDS, WEAPON_PROPERTIES, type EntryType, type FormValues } from '../../library/fields.ts';
 import { DAMAGE_TYPES, TRAIT_IDS } from '../../library/spells.ts';
 import type { EntryData } from '../db/schema.ts';
 
@@ -104,6 +104,15 @@ class Reader {
 		}
 		return v;
 	}
+	/** Dice such as '2d6', or a number for a weapon that always deals the same, like a Blowgun. */
+	dice(name: string, label: string): string | undefined {
+		const v = this.text(name, label)?.toLowerCase();
+		if (v !== undefined && !/^([1-9]|1\d|20)(d(4|6|8|10|12|20))?$/.test(v)) {
+			this.problems.push(`${label}: write dice such as 1d8 or 2d6, without a bonus.`);
+			return undefined;
+		}
+		return v;
+	}
 	/** Numbers for several keys at once (`save.str`, `save.dex`...). Blank and 0 are left out. */
 	group(prefix: string, label: string, keys: string[], min: number, max: number): Record<string, number> | undefined {
 		const out: Record<string, number> = {};
@@ -147,18 +156,37 @@ function gearFrom(r: Reader): Pick<EntryData, 'weapon' | 'armor' | 'shield'> {
 	const mastery = r.oneOf('mastery', 'Weapon mastery', MASTERIES);
 	const properties = r.subset('weaponProperties', 'Weapon properties', WEAPON_PROPERTIES) ?? [];
 	const ranged = r.has('weaponRanged');
+	const dice = r.dice('weaponDamage', 'Damage');
+	const type = r.oneOf('weaponDamageType', 'Damage type', DAMAGE_TYPES.map((t) => t.toLowerCase()));
+	const twoHands = r.dice('weaponTwoHands', 'Damage with two hands');
+	const near = r.int('weaponRange', 'Range', 5, 1000);
+	const far = r.int('weaponLongRange', 'Long range', 5, 1000);
 	const worn = r.oneOf('armorKind', 'Armor', Object.keys(ARMOR_KINDS)) as ArmorKind | undefined;
 	const base = r.int('armorBase', 'Armor class it gives', 1, 30);
 	const strength = r.int('armorStrength', 'Strength it needs', 1, 30);
 
 	if (r.has('weaponKind') && r.has('armorKind')) r.problems.push('Pick either a weapon or armor, not both.');
 	if (r.has('weaponKind') && !r.has('mastery')) r.problems.push('Weapon: pick its mastery.');
-	if (!r.has('weaponKind') && (r.has('mastery') || properties.length || ranged)) r.problems.push('Weapon: say whether it is simple or martial, or clear its mastery and properties.');
+	if (!r.has('weaponKind') && (ranged || properties.length || ['mastery', 'weaponDamage', 'weaponDamageType', 'weaponTwoHands', 'weaponRange', 'weaponLongRange'].some((f) => r.has(f)))) r.problems.push('Weapon: say whether it is simple or martial, or clear everything else about it.');
+	if (r.has('weaponDamage') && !r.has('weaponDamageType')) r.problems.push('Damage: pick its type.');
+	if (!r.has('weaponDamage') && (r.has('weaponDamageType') || r.has('weaponTwoHands'))) r.problems.push('Damage: write its dice, or clear its type and the damage with two hands.');
+	if (r.has('weaponRange') !== r.has('weaponLongRange')) r.problems.push('Range: enter both the normal and the long range, or neither.');
+	if (near && far && far < near) r.problems.push('Range: the long range has to be at least the normal range.');
 	if (!r.has('armorKind') && (r.has('armorBase') || r.has('armorStrength'))) r.problems.push('Armor: pick light, medium, heavy or shield, or clear its numbers.');
 	if (worn === 'shield' && (r.has('armorBase') || r.has('armorStrength'))) r.problems.push('A shield always gives 2, so leave its numbers empty. A bonus is set on the character who carries it.');
 	if (worn && worn !== 'shield' && !r.has('armorBase')) r.problems.push('Armor: enter its armor class.');
 
-	if (kind && mastery) return { weapon: { kind, ranged, properties: WEAPON_PROPERTIES.filter((p) => properties.includes(p)), mastery } };
+	if (kind && mastery)
+		return {
+			weapon: {
+				kind,
+				ranged,
+				properties: WEAPON_PROPERTIES.filter((p) => properties.includes(p)),
+				mastery,
+				...(dice && type ? { damage: { dice, type, ...(twoHands ? { twoHands } : {}) } } : {}),
+				...(near && far ? { range: [near, far] } : {})
+			}
+		};
 	if (worn === 'shield') return { shield: true };
 	if (worn && base) return { armor: { base, dexCap: DEX_CAPS[worn], ...(strength ? { strength } : {}) } satisfies Armor };
 	return {};
@@ -342,6 +370,10 @@ export function parseEntry(type: EntryType, form: FormValues, find: FindEntry, f
 			data.weight = r.text('weight', 'Weight', 40);
 		}
 		if (g === 'gear') Object.assign(data, gearFrom(r));
+		if (g === 'action') {
+			const kind = r.oneOf('actionKind', 'On a turn', Object.keys(ACTION_KINDS)) as ActionKind | undefined;
+			if (kind) data.actions = [{ kind }];
+		}
 		if (g === 'magic') {
 			data.rarity = r.oneOf('rarity', 'Rarity', RARITIES);
 			data.attunement = r.has('attunement');
@@ -375,6 +407,12 @@ export function toValues(row: { name: string; source: string; summary: string | 
 	put('weaponRanged', d.weapon?.ranged);
 	put('weaponProperties', d.weapon?.properties);
 	put('mastery', d.weapon?.mastery);
+	put('weaponDamage', d.weapon?.damage?.dice);
+	put('weaponDamageType', d.weapon?.damage?.type);
+	put('weaponTwoHands', d.weapon?.damage?.twoHands);
+	put('weaponRange', d.weapon?.range?.[0]);
+	put('weaponLongRange', d.weapon?.range?.[1]);
+	put('actionKind', d.actions?.[0]?.kind);
 	put('armorKind', d.shield ? 'shield' : d.armor && armorKind(d.armor));
 	put('armorBase', d.armor?.base);
 	put('armorStrength', d.armor?.strength);

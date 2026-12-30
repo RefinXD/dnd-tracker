@@ -2,7 +2,7 @@ import { error, fail } from '@sveltejs/kit';
 import { requireUser } from '#lib/server/auth/guard.ts';
 import { hiddenHelp, setHidden } from '#lib/server/auth/store.ts';
 import { loadContent } from '#lib/server/content.ts';
-import { describeBuild, describeItems } from '#lib/server/describe-build.ts';
+import { describeActions, describeBuild, describeItems } from '#lib/server/describe-build.ts';
 import { allow, disallow, readReason, reviewBuild } from '#lib/server/party/core.ts';
 import { buildChanges } from '#lib/builder/changes.ts';
 import { acLine, gearReminders, wear } from '#lib/rules/index.ts';
@@ -73,6 +73,7 @@ export const load = (({ locals, params, url }) => {
 		people: dm ? members(me.campaignId) : [],
 		ownerId: dm ? c.ownerId : null,
 		sheet,
+		actions: describeActions(build, c.items, sheet, content),
 		review,
 		...describeBuild(build, sheet, content)
 	};

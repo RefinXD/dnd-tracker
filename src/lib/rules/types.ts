@@ -55,6 +55,26 @@ export interface Weapon {
 	ranged: boolean;
 	properties: string[]; // lower case, such as 'finesse' and 'two-handed'
 	mastery: string; // its mastery property, such as 'Sap'
+	damage?: { dice: string; type: string; twoHands?: string }; // '1d8', 'slashing', '1d10'; homebrew may lack it
+	range?: [number, number]; // in feet, for ranged and thrown weapons: normal and long
+}
+
+/** What using something takes on a turn. */
+export type ActionKind = 'action' | 'bonus' | 'reaction';
+
+export interface ActionTag {
+	kind: ActionKind;
+	name?: string; // when it isn't the entry's own
+	level?: number; // species: the character level it comes at
+}
+
+/** A cantrip that deals damage, with its dice at level 1. */
+export interface DamageCantrip {
+	dice: string;
+	type: string;
+	roll: 'attack' | Ability; // an ability: the target makes this saving throw
+	beams?: boolean; // higher levels give more attacks, not more dice (Eldritch Blast)
+	range?: string; // when it isn't the spell's own (Produce Flame)
 }
 
 /** Something a character carries. The list is kept beside the build, never in it. */
@@ -164,6 +184,9 @@ export interface Entry {
 	asks?: string; // feat: a label for a choice the app only writes down, such as 'Damage type'
 	school?: string; // spell
 	ritual?: boolean; // spell
+	castingTime?: string; // spell: 'Action', 'Bonus Action', 'Reaction, which you take when...', '1 minute'
+	range?: string; // spell
+	cantrip?: DamageCantrip; // spell
 	traits?: Trait[]; // spell: what it's good for
 	damageTypes?: string[]; // spell with the trait 'damage'
 	group?: 'invocation' | 'metamagic'; // class option
@@ -172,6 +195,7 @@ export interface Entry {
 	weapon?: Weapon; // equipment, magic item
 	armor?: Armor; // equipment, magic item
 	shield?: boolean; // equipment, magic item
+	actions?: ActionTag[]; // class and subclass feature, feat, species, lineage, magic item: how it's used on a turn
 	spells?: GrantedSpell[]; // always prepared, by class level (subclass) or character level (everything else)
 	effects?: Effects;
 }

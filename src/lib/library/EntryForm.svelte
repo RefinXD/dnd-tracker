@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { ABILITIES, ABILITY_NAMES, CLASSES, MAGIC_INITIATE, MAGIC_INITIATE_LISTS, PICK_GROUPS, SKILLS } from '#lib/rules/data.ts';
-	import { ARMOR_KINDS, FEAT_KINDS, FIELDS, MASTERIES, OPTION_CLASS, RARITIES, SCHOOLS, SPELL_PICKS, WEAPON_KINDS, WEAPON_PROPERTIES, skillName, spellLevel, type EntryType, type FormValues } from './fields.ts';
+	import { ACTION_KINDS, ARMOR_KINDS, FEAT_KINDS, FIELDS, MASTERIES, OPTION_CLASS, RARITIES, SCHOOLS, SPELL_PICKS, WEAPON_KINDS, WEAPON_PROPERTIES, skillName, spellLevel, type EntryType, type FormValues } from './fields.ts';
 
 	import { DAMAGE_TYPES, TRAITS } from './spells.ts';
 
@@ -207,13 +207,22 @@
 				{@render text('weight', 'Weight', '3 lb.', 40)}
 			</div>
 		{:else if g === 'gear'}
-			<details open={['weaponKind', 'mastery', 'weaponRanged', 'weaponProperties'].some(v)}>
+			<details open={['weaponKind', 'mastery', 'weaponRanged', 'weaponProperties', 'weaponDamage', 'weaponDamageType', 'weaponTwoHands', 'weaponRange', 'weaponLongRange'].some(v)}>
 				<summary>It's a weapon</summary>
 				<div class="row">
 					{@render select('weaponKind', 'Kind of weapon', Object.entries(WEAPON_KINDS).map(([id, name]) => ({ id, name })), 'Not a weapon')}
 					{@render select('mastery', 'Mastery', MASTERIES.map((m) => ({ id: m, name: m })))}
 				</div>
+				<div class="row">
+					{@render text('weaponDamage', 'Damage dice', '1d8', 5)}
+					{@render select('weaponDamageType', 'Damage type', DAMAGE_TYPES.map((t) => ({ id: t.toLowerCase(), name: t })))}
+					{@render text('weaponTwoHands', 'Dice with two hands, if versatile', '1d10', 5)}
+				</div>
 				{@render tick('weaponRanged', 'Ranged weapon')}
+				<div class="row">
+					{@render number('weaponRange', 'Range in feet, if ranged or thrown', 5, 1000)}
+					{@render number('weaponLongRange', 'Long range in feet', 5, 1000)}
+				</div>
 				<fieldset>
 					<legend>Properties</legend>
 					<div class="ticks">{#each WEAPON_PROPERTIES as p (p)}{@render tick('weaponProperties', skillName(p), p)}{/each}</div>
@@ -229,6 +238,9 @@
 				<p class="mut small">Dexterity is added by itself: all of it in light armor, at most 2 in medium armor, none in heavy armor. A shield gives 2, so leave its numbers empty.</p>
 			</details>
 			{#if type === 'magic-item'}<p class="mut small">Leave these empty if the item can be several kinds of weapon or armor. Then the player says which one theirs is.</p>{/if}
+		{:else if g === 'action'}
+			{@render select('actionKind', 'On a turn, using it takes', Object.entries(ACTION_KINDS).map(([id, name]) => ({ id, name })), 'Nothing, or it depends')}
+			<p class="mut small">Characters who have it see it under Actions on their sheet.</p>
 		{:else if g === 'magic'}
 			{@render select('rarity', 'Rarity', RARITIES.map((r) => ({ id: r, name: r })))}
 			{@render tick('attunement', 'Requires attunement')}
