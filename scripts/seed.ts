@@ -129,7 +129,7 @@ async function srdRows(): Promise<Row[]> {
 	for (const s of subclasses) rows.push({ id: s.index, type: 'subclass', name: s.name, data: { classes: [s.class.index], ...SUBCLASS_DATA[s.index] }, description: text(s.description) });
 	for (const s of spells) {
 		const cantrip = cantripOf(s);
-		const [range, strayComponents] = (s.range ?? '').split(/ Components?: /); // one spell has both in one field
+		const [range, strayComponents] = (s.range ?? '').split(/ Components?: /); // some spells have both in one field
 		rows.push({
 			id: s.index,
 			type: 'spell',
