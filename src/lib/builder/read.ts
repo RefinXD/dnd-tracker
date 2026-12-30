@@ -97,7 +97,7 @@ function read(input: unknown, keep: Build, { lookup }: Content, draft: Build): B
 	// And one it had goes with what gave it, unless that was missing before.
 	const [gives, gave] = [givers(b, lookup), givers(keep, lookup)];
 	if (b.spells.some((p) => p.grantedBy !== undefined && !gives.has(p.grantedBy) && (gave.has(p.grantedBy) || !has(keep, p)))) refuse();
-	// Only a wizard prepares a part of what they have. Anything else would be a change that nobody sees.
+	// Only a wizard prepares a part of their class spells. For another class it would be a change that nobody sees.
 	return { ...b, spells: b.spells.map((p) => (p.classId !== undefined && p.classId !== 'wizard' && !p.prepared ? { ...p, prepared: true } : p)) };
 }
 

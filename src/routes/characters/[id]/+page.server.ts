@@ -106,7 +106,7 @@ export const actions = {
 		const { me } = findAsDm(locals, params.id);
 		const form = await request.formData();
 		const change = openRequest(me.campaignId, params.id) ? changeRequestBuild : changeBuild;
-		if (!change(me.campaignId, params.id, (b) => disallow(b, { code: String(form.get('code')), message: String(form.get('message')) }))) return fail(400, { problem: OPEN_REQUEST });
+		if (!change(me.campaignId, params.id, (b) => disallow(b, { code: String(form.get('code')), message: String(form.get('message')), allowed: String(form.get('reason')) }))) return fail(400, { problem: OPEN_REQUEST });
 		return { done: 'No longer allowed.' };
 	},
 	accept: async ({ locals, params, request }) => {

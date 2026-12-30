@@ -1,6 +1,6 @@
 // Requests to change an accepted character: a player's level-up or change, until the DM accepts it. There is one open
-// request per character. Every function reads the character and its request again inside the transaction that writes, and
-// checks there who is asking. Imported drafts are in ./store.ts.
+// request per character. Every function that takes `me` reads the character and its request again inside the
+// transaction that writes, and checks there who is asking. The others leave that to the caller. Imported drafts are in ./store.ts.
 import { isDeepStrictEqual } from 'node:util';
 import { and, asc, desc, eq } from 'drizzle-orm';
 import { buildChanges } from '../../builder/changes.ts';

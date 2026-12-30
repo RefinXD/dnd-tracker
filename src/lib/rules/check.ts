@@ -492,7 +492,7 @@ export function checkBuild(b: Build, lookup: Lookup, opts: CheckOptions = DEFAUL
 			if (seen.has(key)) add('spell-repeat', `${spell.name} is listed twice for ${p.classId ? CLASSES[p.classId]?.name : p.grantedBy}.`, at);
 			seen.add(key);
 			if (!p.classId) {
-				// The app knows what most entries give, but not every feature that `grantedBy` can name.
+				// A name that isn't an entry's id, such as 'Pact of the Tome', can't be checked.
 				const [id, list] = p.grantedBy?.split(':') ?? [];
 				const giver = id && !from.has(p.grantedBy!) ? lookup(id) : undefined;
 				if (giver?.id === MAGIC_INITIATE && !list) add('spell-source', `${spell.name} comes from Magic Initiate, but not from one of its spell lists.`, at);
@@ -538,7 +538,7 @@ export interface Moment {
 	level: number; // of the character, at most
 }
 
-/** What a feat in this place can count on: later levels of its own class and their raises are left out. The order of the classes isn't known. */
+/** What a feat in this place can count on. For a level feat, later levels of its own class and their raises are left out. The order of the classes isn't known. */
 export function momentOf(b: Build, { from, classId, classLevel }: Pick<FeatPick, 'from' | 'classId' | 'classLevel'>, lookup: Lookup): Moment {
 	const at = from === 'level' ? (classLevel ?? 20) : 20;
 	const later = Math.max(0, (b.classes.find((c) => c.classId === classId)?.level ?? 0) - at);

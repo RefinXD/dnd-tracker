@@ -209,7 +209,7 @@ export function describe(b: Build, content: Content, base: Build = b): { section
 		function featsOfKind(fits: (e: Entry) => boolean): Option[] {
 			return entriesOfType('feat').filter(fits).map(option).sort(byName);
 		}
-		/** Any feat the character can qualify for at that level. The ones that aren't general say what they are. */
+		/** The feats to offer at that level: `slot` blocks the ones whose needs aren't met. The ones that aren't general say what they are. */
 		function levelFeats(classId: string, classLevel: number): Option[] {
 			const { level } = momentOf(b, { from: 'level', classId, classLevel }, lookup);
 			const called = (options: Option[], what: string) => options.map((o) => ({ ...o, name: o.name.endsWith(')') ? `${o.name.slice(0, -1)}, ${what})` : `${o.name} (${what})` }));

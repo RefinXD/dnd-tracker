@@ -40,17 +40,17 @@ export function reviewBuild(b: Build, lookup: Lookup, imported?: Imported | null
 	};
 }
 
-type Named = Pick<Issue, 'code' | 'message'>;
+type Named = Pick<Issue, 'code' | 'message' | 'allowed'>;
 const same = (a: Named, b: Named) => a.code === b.code && a.message === b.message;
 
-/** Takes back one allowance. Two problems that read the same each have their own. */
+/** Takes back one allowance. Two problems that read the same each have their own, told apart by the reason in `issue.allowed`. */
 export function disallow(b: Build, issue: Named): Build {
 	const allowed = b.allowed ?? [];
-	const at = allowed.findIndex((a) => same(a, issue));
+	const at = allowed.findIndex((a) => same(a, issue) && (issue.allowed === undefined || a.reason === issue.allowed));
 	return { ...b, allowed: allowed.filter((_, n) => n !== at) };
 }
 /** Allows one issue. For one that is allowed already, only the reason changes. */
-export function allow(b: Build, issue: Named & Pick<Issue, 'allowed'>, reason: string): Build {
+export function allow(b: Build, issue: Named, reason: string): Build {
 	const others = (issue.allowed === undefined ? b.allowed : disallow(b, issue).allowed) ?? [];
 	return { ...b, allowed: [...others, { code: issue.code, message: issue.message, reason }] };
 }

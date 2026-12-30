@@ -215,7 +215,7 @@ export function grantedSpells(b: Build, lookup: Lookup): Granted[] {
 	return out;
 }
 
-/** Everything that can have given this character a spell, in each way `grantedBy` can say it. Magic Initiate gives none without its list. */
+/** The entries and options this character has, by id and by name, as `grantedBy` can hold them. Class features aren't in it, and the id of Magic Initiate only counts with its list. */
 export function givers(b: Build, lookup: Lookup): Set<string> {
 	const ids = [b.speciesId, b.lineageId, b.backgroundId, ...b.classes.map((c) => c.subclassId), ...b.feats.map((f) => f.featId)].filter((id) => id !== undefined);
 	const lists = b.feats.flatMap((f) => (f.featId === MAGIC_INITIATE && f.spellList ? [`${MAGIC_INITIATE}:${f.spellList}`] : []));

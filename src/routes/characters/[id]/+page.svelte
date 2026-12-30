@@ -140,7 +140,7 @@
 						{i.message} <b>Allowed:</b> {i.allowed}
 						{#if data.dm}
 							<form method="POST" action="?/disallow" class="inline" {@attach enhance()}>
-								<input type="hidden" name="code" value={i.code} /><input type="hidden" name="message" value={i.message} />
+								<input type="hidden" name="code" value={i.code} /><input type="hidden" name="message" value={i.message} /><input type="hidden" name="reason" value={i.allowed} />
 								<button class="link">Undo</button>
 							</form>
 						{/if}

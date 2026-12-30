@@ -103,15 +103,15 @@ export function featChoice(f: FeatPick, lookup: Lookup): string {
 	return `${featName(featId(f), lookup)}${inside.length ? ` (${inside.join(', ')})` : ''}`;
 }
 
-/** Starting scores that were changed. When the import had the bonuses included, they follow from the split. */
-function startingScores(b: Build, imported: Build, lookup: Lookup): string[] {
-	const was = imported.baseScores;
+/** Starting scores that were changed. When the old build had the bonuses included and the background is the same, they follow from the split. */
+function startingScores(b: Build, before: Build, lookup: Lookup): string[] {
+	const was = before.baseScores;
 	const changed = (start: Scores) => ABILITIES.filter((a) => b.baseScores[a] !== start[a]).map((a) => `${ABILITY_NAMES[a]} ${b.baseScores[a]} instead of ${start[a]}`);
-	if (!imported.bonusesIncluded) return changed(was);
-	if (b.backgroundId === imported.backgroundId) return changed(minus(was, b.backgroundBonuses));
+	if (!before.bonusesIncluded) return changed(was);
+	if (b.backgroundId === before.backgroundId) return changed(minus(was, b.backgroundBonuses));
 	// With another background, nothing else says where the bonuses of the old one went.
-	const old = lookup(imported.backgroundId);
-	const name = old?.name ?? imported.backgroundId;
+	const old = lookup(before.backgroundId);
+	const name = old?.name ?? before.backgroundId;
 	const split = bonusSplits(old?.abilityOptions).find((s) => !changed(minus(was, s)).length);
 	if (split) return [`Without ${splitName(split)} from ${name}`];
 	const list = (s: Scores) => ABILITIES.map((a) => s[a]).join(', ');
