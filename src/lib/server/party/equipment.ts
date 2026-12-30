@@ -28,7 +28,7 @@ export type ItemResult = { ok: true; message?: string } | { ok: false; message: 
 
 const no = (message: string) => ({ ok: false as const, message });
 const between = (n: number, min: number, max: number) => Number.isInteger(n) && n >= min && n <= max;
-const acOf = (b: Build, items: Item[], lookup: Lookup) => computeSheet(wear(b, items, lookup), lookup).ac;
+export const acOf = (b: Build, items: Item[] | null, lookup: Lookup) => computeSheet(wear(b, items, lookup), lookup).ac;
 
 /** What a form with an item change says. The values are checked by `changeItem`. */
 export function itemChangeFrom(form: FormValues): ItemChange | undefined {
@@ -125,7 +125,7 @@ function applyChange(items: Item[], change: ItemChange, lookup: Lookup): Applied
 }
 
 /** What the sheet says about a change of armor class, or nothing when the number stays the same. */
-const acChange = (did: string, before: number, after: number) => (before === after ? {} : { acChange: { at: Date.now(), text: `${did}. Armor class ${before} → ${after}.` } });
+export const acChange = (did: string, before: number, after: number) => (before === after ? {} : { acChange: { at: Date.now(), text: `${did}. Armor class ${before} → ${after}.` } });
 
 /** One change to the list by the character's player or the DM. Armor class follows, and the sheet says so. */
 export function changeItem(me: Me, characterId: string, change: ItemChange): ItemResult {

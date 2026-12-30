@@ -3,11 +3,13 @@
 // checks there who is asking. Imported drafts are in ./store.ts.
 import { isDeepStrictEqual } from 'node:util';
 import { and, asc, desc, eq } from 'drizzle-orm';
+import { buildChanges } from '../../builder/changes.ts';
 import { readBuild } from '../../builder/read.ts';
-import type { Build } from '../../rules/types.ts';
+import type { Build, Item, Lookup } from '../../rules/types.ts';
 import { loadContent } from '../content.ts';
 import { db, schema } from '../db/index.ts';
-import { reviewBuild } from './core.ts';
+import { dropUnusedAllowed, reviewBuild } from './core.ts';
+import { acChange, acOf } from './equipment.ts';
 import { getCharacter, OPEN_REQUEST, openRequests, versionOf, type Me } from './store.ts';
 
 const { characters, changeRequests, users } = schema;
@@ -23,7 +25,7 @@ export interface OpenRequest {
 	proposed: Build;
 	playerNote: string;
 	dmNote: string | null;
-	version: string; // of `proposed`
+	version: string; // of `proposed` and the player's note
 	submittedAt: Date | null;
 }
 
@@ -31,6 +33,7 @@ export type Refused = { ok: false; reason: 'stale' | 'gone' | 'not-yours' | 'inv
 
 const refuse = (reason: Refused['reason'], message: string): Refused => ({ ok: false, reason, message });
 const STALE = refuse('stale', 'This changed in another tab. Reload the page to go on from there.');
+const CHANGED = refuse('stale', 'This has changed since the page loaded. Reload the page and look again.');
 const GONE = refuse('gone', "This request can't be changed now. Reload the page.");
 const NOTHING = refuse('nothing', 'Nothing has changed yet.');
 const BLOCKED = refuse('blocked', 'Resolve or allow every rule problem first.');
@@ -44,7 +47,7 @@ const toRequest = ({ id, characterId, kind, state, base, proposed, playerNote, d
 	proposed,
 	playerNote: playerNote ?? '',
 	dmNote,
-	version: versionOf(proposed),
+	version: versionOf(proposed, playerNote ?? ''),
 	submittedAt
 });
 
@@ -87,20 +90,10 @@ const contentOf = (campaignId: string) => {
 };
 const levels = (b: Build) => b.classes.reduce((sum, c) => sum + c.level, 0);
 
-/** The same items, in any order. */
-function sameItems(a: unknown[], b: unknown[]): boolean {
-	const left = [...b];
-	return a.length === b.length && a.every((x) => {
-		const i = left.findIndex((y) => isDeepStrictEqual(x, y));
-		return i >= 0 && left.splice(i, 1);
-	});
-}
-
-/** Whether two builds have the same choices. A pick that was taken out and put back is last in its list, and what the DM allowed isn't a choice. */
-function sameChoices(a: Build, b: Build): boolean {
-	const lists = ['feats', 'skills', 'expertise', 'options', 'spells'] as const;
-	const rest = (x: Build) => ({ ...x, allowed: undefined, ...Object.fromEntries(lists.map((l) => [l, undefined])) });
-	return isDeepStrictEqual(rest(a), rest(b)) && lists.every((l) => sameItems(a[l], b[l]));
+/** Whether the DM would see no difference. That leaves out the order of picks, and rolls while hit points are the average. */
+function looksSame(before: Build, after: Build, lookup: Lookup): boolean {
+	const { choices, numbers } = buildChanges(before, after, lookup);
+	return !choices.length && !numbers.length;
 }
 
 /**
@@ -119,10 +112,10 @@ export function saveRequest(me: Me, characterId: string, input: { build: unknown
 		const stored = request?.proposed ?? build;
 		const base = request?.base ?? build;
 		// What can't come from the page comes from the approved build, except the rules the DM allowed on the request.
-		const read = readBuild(input.build, { ...base, allowed: stored.allowed }, contentOf(me.campaignId));
+		const read = readBuild(input.build, { ...base, allowed: stored.allowed }, contentOf(me.campaignId), stored);
 		if (!read.ok) return refuse('invalid', read.problem);
 		const proposed = read.build;
-		if (versionOf(stored) !== input.version) {
+		if ((request?.version ?? versionOf(build)) !== input.version) {
 			const again = request && request.playerNote === playerNote && isDeepStrictEqual(proposed, request.proposed);
 			return again ? { ok: true, version: request.version } : STALE;
 		}
@@ -130,7 +123,7 @@ export function saveRequest(me: Me, characterId: string, input: { build: unknown
 		const values = { kind: levels(proposed) > levels(base) ? ('level-up' as const) : ('fix' as const), proposed, playerNote };
 		if (request) tx.update(changeRequests).set(values).where(eq(changeRequests.id, request.id)).run();
 		else tx.insert(changeRequests).values({ id: crypto.randomUUID(), characterId, base, ...values }).run();
-		return { ok: true, version: versionOf(proposed) };
+		return { ok: true, version: versionOf(proposed, playerNote) };
 	});
 }
 
@@ -142,12 +135,13 @@ export function sendRequest(me: Me, characterId: string, version: string): { ok:
 		const { request } = c;
 		if (!request || request.state === 'submitted') return GONE;
 		if (request.version !== version) return STALE;
-		if (sameChoices(request.base, request.proposed)) return NOTHING;
+		if (looksSame(request.base, request.proposed, loadContent(me.campaignId).lookup)) return NOTHING;
 		tx.update(changeRequests).set({ state: 'submitted', submittedAt: new Date() }).where(eq(changeRequests.id, request.id)).run();
 		return { ok: true };
 	});
 }
 
+/** Needs no version, since taking a request back loses nothing. */
 export function takeBackRequest(me: Me, characterId: string): { ok: true } | Refused {
 	return db.transaction((tx) => {
 		const c = find(me, characterId, 'player');
@@ -159,23 +153,25 @@ export function takeBackRequest(me: Me, characterId: string): { ok: true } | Ref
 }
 
 /** Deletes an open request. The player can't while the DM has it. The DM always can, so that a forgotten one never blocks a character. */
-export function discardRequest(me: Me, characterId: string): { ok: true } | Refused {
+export function discardRequest(me: Me, characterId: string, version: string): { ok: true } | Refused {
 	return db.transaction((tx) => {
 		const c = find(me, characterId, 'player', 'dm');
 		if (!c.ok) return c;
 		if (!c.request || (me.role !== 'dm' && c.request.state === 'submitted')) return GONE;
+		if (c.request.version !== version) return CHANGED;
 		tx.delete(changeRequests).where(eq(changeRequests.id, c.request.id)).run();
 		return { ok: true };
 	});
 }
 
-export function returnRequest(me: Me, characterId: string, note: string): { ok: true } | Refused {
+export function returnRequest(me: Me, characterId: string, input: { note: string; version: string }): { ok: true } | Refused {
 	return db.transaction((tx) => {
 		const c = find(me, characterId, 'dm');
 		if (!c.ok) return c;
 		if (c.request?.state !== 'submitted') return GONE;
 		if (!c.ownerId) return refuse('gone', 'Nobody plays this character now, so there is nobody to return it to. Accept the request or discard it.');
-		const dmNote = note.trim();
+		if (c.request.version !== input.version) return CHANGED;
+		const dmNote = input.note.trim();
 		if (!dmNote || dmNote.length > MAX_NOTE) return refuse('invalid', 'Write what the player should change, at most 1,000 characters.');
 		tx.update(changeRequests).set({ state: 'returned', dmNote }).where(eq(changeRequests.id, c.request.id)).run();
 		return { ok: true };
@@ -193,13 +189,21 @@ export function acceptRequest(me: Me, characterId: string, version: string): { o
 		const { request } = c;
 		if (request?.state !== 'submitted') return GONE;
 		// Nothing changes the approved build while a request is open. If something did, accepting would undo it.
-		if (request.version !== version || !isDeepStrictEqual(request.base, c.build)) return refuse('stale', 'This has changed since the page loaded. Reload the page and look again.');
-		if (!reviewBuild(request.proposed, loadContent(me.campaignId).lookup, null, c.items).canAccept) return BLOCKED;
+		if (request.version !== version || !isDeepStrictEqual(request.base, c.build)) return CHANGED;
+		const { lookup } = loadContent(me.campaignId);
+		if (!reviewBuild(request.proposed, lookup, null, c.items).canAccept) return BLOCKED;
 		const now = new Date();
-		tx.update(characters).set({ build: request.proposed, updatedAt: now }).where(eq(characters.id, characterId)).run();
+		const did = request.kind === 'level-up' ? 'level-up accepted' : 'change accepted';
+		tx.update(characters).set({ ...approve(did, c, request.proposed, lookup), updatedAt: now }).where(eq(characters.id, characterId)).run();
 		tx.update(changeRequests).set({ state: 'approved', decidedAt: now }).where(eq(changeRequests.id, request.id)).run();
 		return { ok: true };
 	});
+}
+
+/** What to store for a new approved build, with a line for the sheet when armor class moves. */
+function approve(did: string, before: { build: Build; items: Item[] | null }, after: Build, lookup: Lookup) {
+	const [was, is] = [before.build, after].map((b) => acOf(b, before.items, lookup));
+	return { build: dropUnusedAllowed(after, lookup), ...acChange(did, was, is) };
 }
 
 /** A change by the DM, which needs nobody's approval. `version` is of the approved build. */
@@ -212,9 +216,9 @@ export function saveAsDm(me: Me, characterId: string, input: { build: unknown; v
 		const content = contentOf(me.campaignId);
 		const read = readBuild(input.build, c.build, content);
 		if (!read.ok) return refuse('invalid', read.problem);
-		if (sameChoices(c.build, read.build)) return NOTHING;
+		if (looksSame(c.build, read.build, content.lookup)) return NOTHING;
 		if (!reviewBuild(read.build, content.lookup, null, c.items).canAccept) return BLOCKED;
-		tx.update(characters).set({ build: read.build, updatedAt: new Date() }).where(eq(characters.id, characterId)).run();
+		tx.update(characters).set({ ...approve('changed by the DM', c, read.build, content.lookup), updatedAt: new Date() }).where(eq(characters.id, characterId)).run();
 		return { ok: true };
 	});
 }

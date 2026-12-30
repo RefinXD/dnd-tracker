@@ -59,8 +59,8 @@ export const canSee = (me: Pick<Me, 'id' | 'role'>, c: Listed) => !c.draft || me
 /** Who changes what an accepted character carries: its player and the DM. */
 export const canManage = (me: Pick<Me, 'id' | 'role'>, c: Listed) => !!c.character.build && !c.draft && (me.role === 'dm' || c.character.ownerId === me.id);
 
-/** Identifies a build, so that what the DM accepts is what they looked at. */
-export const versionOf = (b: Build) => createHash('sha256').update(JSON.stringify(b)).digest('hex').slice(0, 16);
+/** Identifies a build, or a request with its note, so that what the DM accepts is what they looked at. */
+export const versionOf = (b: Build, note?: string) => createHash('sha256').update(JSON.stringify(note === undefined ? b : [b, note])).digest('hex').slice(0, 16);
 
 const theImport = (id: string) => and(eq(changeRequests.characterId, id), eq(changeRequests.kind, 'import'));
 
