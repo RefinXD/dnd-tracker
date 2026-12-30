@@ -1,14 +1,24 @@
 <script lang="ts">
 	import { ABILITIES, ABILITY_NAMES } from '#lib/rules/data.ts';
+	import { tick } from 'svelte';
 	import { enhance } from '$app/forms';
 	import Mark, { PROFICIENCY, type Proficiency } from '#lib/characters/Mark.svelte';
+	import ChangesTable from '#lib/characters/builder/ChangesTable.svelte';
 	import DraftTips from '#lib/characters/DraftTips.svelte';
 	import ActionList from '#lib/characters/ActionList.svelte';
 	import EquipmentList from '#lib/characters/EquipmentList.svelte';
+	import RequestReview from '#lib/characters/RequestReview.svelte';
+	import ReviewLists from '#lib/characters/ReviewLists.svelte';
 	import SettleForm from '#lib/characters/SettleForm.svelte';
 	import SpellLink from '#lib/library/SpellLink.svelte';
 	import SpellPanel from '#lib/library/SpellPanel.svelte';
 	let { data, form } = $props();
+
+	let status = $state<HTMLElement>();
+	async function showStatus() {
+		await tick();
+		status?.focus();
+	}
 
 	const sign = (n: number) => (n >= 0 ? `+${n}` : `−${-n}`);
 	const ordinal = (n: number) => (n === 0 ? 'Cantrips' : `${n}${['th', 'st', 'nd', 'rd'][n] ?? 'th'} level`);
@@ -56,7 +66,7 @@
 	</section>
 
 	{#if !filling && form && 'problem' in form}<p class="bad" role="alert">{form.problem}</p>{/if}
-	{#if !filling && form && 'done' in form}<p class="card" role="status">{form.done}</p>{/if}
+	{#if !filling && form && 'done' in form}<p class="card" role="status" bind:this={status} tabindex="-1">{form.done}</p>{/if}
 
 	{#if data.draft}
 		{const d = $derived(data.draft)}
@@ -110,46 +120,16 @@
 		{#if d.changes && (d.changes.choices.length || d.changes.numbers.length)}
 			<section class="card review" aria-labelledby="changes">
 				<h2 id="changes">{data.dm ? 'What the player changed' : 'What you changed'}</h2>
-				{#each [['Choice', d.changes.choices], ['Number', d.changes.numbers]] as const as [title, list] (title)}
-					{#if list.length}
-						<table>
-							<thead><tr><th>{title}</th><th>Before</th><th>After</th></tr></thead>
-							<tbody>{#each list as c (c.label)}<tr><th scope="row">{c.label}</th><td>{c.before || '–'}</td><td>{c.after || '–'}</td></tr>{/each}</tbody>
-						</table>
-					{/if}
-				{/each}
+				<ChangesTable changes={d.changes} />
 			</section>
 		{/if}
 	{/if}
 
-	{@render issues('Different from ' + data.importedFrom, r.differences)}
-	{@render issues('Rule problems', r.problems)}
-
-	{#if r.toSettle.length}
-		<section class="card review settle" aria-labelledby="settle">
-			<h2 id="settle">To settle</h2>
-			<ul>{#each r.toSettle as t}<li>{t}</li>{/each}</ul>
-		</section>
+	{#if data.request}
+		<RequestReview request={data.request} name={data.name} level={s.level} dm={data.dm} problem={form && 'requestProblem' in form ? (form.requestProblem ?? '') : ''} ondone={showStatus} />
 	{/if}
-	{#if r.warnings.length || r.allowed.length}
-		<section class="card review" aria-labelledby="notes">
-			<h2 id="notes">Notes on the rules</h2>
-			<ul>
-				{#each r.warnings as i}<li>{i.message}</li>{/each}
-				{#each r.allowed as i (i.code + i.message)}
-					<li>
-						{i.message} <b>Allowed:</b> {i.allowed}
-						{#if data.dm}
-							<form method="POST" action="?/disallow" class="inline" {@attach enhance()}>
-								<input type="hidden" name="code" value={i.code} /><input type="hidden" name="message" value={i.message} /><input type="hidden" name="reason" value={i.allowed} />
-								<button class="link">Undo</button>
-							</form>
-						{/if}
-					</li>
-				{/each}
-			</ul>
-		</section>
-	{/if}
+	<!-- Allowing goes to the open request, so what the DM can allow is shown once: there. -->
+	{#if !data.request?.review}<ReviewLists review={r} from={data.importedFrom} canAllow={data.dm && !data.request} />{/if}
 
 	{#if data.draft && filling}
 		{#if data.draft.sections.length}<DraftTips hidden={data.tipsHidden} spells={data.draft.sections.some((x) => x.fields.some((f) => f.kind !== 'number' && f.options.some((o) => o.level !== undefined)))} />{/if}
@@ -285,31 +265,6 @@
 	{/if}
 {/snippet}
 
-{#snippet issues(title: string, list: { code: string; message: string }[])}
-	{#if list.length}
-		<section class="card review issues">
-			<h2>{title}</h2>
-			<ul>
-				{#each list as i (i.code + i.message)}
-					<li>
-						{i.message}
-						{#if !data.pending && data.dm}
-							<details>
-								<summary>Allow, because…</summary>
-								<form method="POST" action="?/allow" class="row" {@attach enhance()}>
-									<input type="hidden" name="code" value={i.code} /><input type="hidden" name="message" value={i.message} />
-									<label>Reason<input name="reason" maxlength="300" required /></label>
-									<button>Allow</button>
-								</form>
-							</details>
-						{/if}
-					</li>
-				{/each}
-			</ul>
-		</section>
-	{/if}
-{/snippet}
-
 {#snippet spells(all: { id: string; name: string; level: number; note: string; school?: string; concentration: boolean; ritual: boolean }[])}
 	{#each byLevel(all) as [lvl, list]}
 		<h3>{ordinal(lvl)}</h3>
@@ -335,22 +290,8 @@
 	.review { display: grid; gap: 12px; margin-top: 16px; }
 	.review h2 { margin: 0; }
 	.review ul { margin: 0; padding-left: 20px; display: grid; gap: 8px; }
-	.issues { border-color: var(--bad); }
-	.issues h2 { color: var(--bad); }
-	.settle { border-color: var(--warn); }
-	.settle h2 { color: var(--warn); }
-	table { border-collapse: collapse; width: 100%; }
-	th, td { text-align: left; vertical-align: top; padding: 8px 16px 8px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
-	thead th { color: var(--mut); font-size: var(--small); font-weight: 500; }
-	tbody th { width: 34%; font-weight: 400; }
-	tbody td { width: 33%; }
-	tbody tr:last-child > * { border-bottom: 0; }
 	.row { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
 	.row label { flex: 0 1 340px; }
-	.inline { display: inline; }
-	summary { cursor: pointer; color: var(--mut); width: fit-content; }
-	details[open] form { margin-top: 8px; }
-	.link, .link:hover { display: inline; height: auto; border: 0; padding: 0; background: none; color: var(--mut); text-decoration: underline; }
 
 	/* A double rule, as at the top of a ledger page */
 	.abil { list-style: none; margin: 12px 0 0; padding: 0; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); border-top: 4px double var(--rule); border-bottom: 1px solid var(--line); }

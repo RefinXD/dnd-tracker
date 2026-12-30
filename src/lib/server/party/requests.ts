@@ -2,7 +2,7 @@
 // request per character. Every function that takes `me` reads the character and its request again inside the
 // transaction that writes, and checks there who is asking. The others leave that to the caller. Imported drafts are in ./store.ts.
 import { isDeepStrictEqual } from 'node:util';
-import { and, asc, desc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq, isNull, or } from 'drizzle-orm';
 import { buildChanges } from '../../builder/changes.ts';
 import { readBuild } from '../../builder/read.ts';
 import type { Build, Item, Lookup } from '../../rules/types.ts';
@@ -62,14 +62,14 @@ export function openRequest(campaignId: string, characterId: string): OpenReques
 	return row ? toRequest(row.request) : null;
 }
 
-/** What waits for the DM, the newest first. `owner` is null when the player was removed. */
+/** What waits for the DM, the newest first: requests that were sent, and any whose player was removed, since only the DM can clear those. */
 export function waitingRequests(campaignId: string): (OpenRequest & { name: string; owner: string | null })[] {
 	return db
 		.select({ request: changeRequests, name: characters.name, owner: users.name })
 		.from(changeRequests)
 		.innerJoin(characters, eq(changeRequests.characterId, characters.id))
 		.leftJoin(users, eq(characters.ownerId, users.id))
-		.where(and(eq(characters.campaignId, campaignId), openRequests, eq(changeRequests.state, 'submitted')))
+		.where(and(eq(characters.campaignId, campaignId), openRequests, or(eq(changeRequests.state, 'submitted'), isNull(characters.ownerId))))
 		.orderBy(desc(changeRequests.submittedAt), asc(characters.name))
 		.all()
 		.map(({ request, name, owner }) => ({ ...toRequest(request), name, owner }));

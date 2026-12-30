@@ -6,6 +6,7 @@ import { requireUser } from '#lib/server/auth/guard.ts';
 import { hiddenHelp, openInvites, setHidden } from '#lib/server/auth/store.ts';
 import { loadContent } from '#lib/server/content.ts';
 import { reviewBuild } from '#lib/server/party/core.ts';
+import { homeRequests } from '#lib/server/party/request-view.ts';
 import { canSee, giveCharacter, listParty, playersWithout, unclaimed } from '#lib/server/party/store.ts';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -40,6 +41,7 @@ export const load = (({ locals }) => {
 	const promised = new Set(dm ? openInvites(me.campaignId).map((i) => i.characterId) : []);
 	return {
 		party,
+		requests: homeRequests(me, all, lookup),
 		drafts,
 		dm,
 		name: me.name,

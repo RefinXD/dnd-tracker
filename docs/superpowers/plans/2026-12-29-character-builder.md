@@ -650,10 +650,10 @@ EVERYONE: { name: string; text: string }[]; // Attack, Dash, Disengage, Dodge, H
 
 **You can see:** the DM finds waiting requests on the home page, sees what changed, and accepts or returns them.
 
-**Files:** Create `src/lib/characters/RequestReview.svelte`, `src/lib/characters/builder/ChangesTable.svelte`. Modify `src/routes/characters/[id]/{+page.server.ts,+page.svelte}`, `src/routes/{+page.server.ts,+page.svelte}`
+**Files:** Create `src/lib/server/party/request-view.ts` (who sees what of a request), `src/lib/characters/{RequestReview,ReviewLists}.svelte`, `src/lib/characters/builder/ChangesTable.svelte`. Modify `src/routes/characters/[id]/{+page.server.ts,+page.svelte}`, `src/routes/{+page.server.ts,+page.svelte}`
 
 **Consumes:** `waitingRequests`, `openRequest`, `acceptRequest`, `returnRequest`, `discardRequest`, `takeBackRequest`, `buildChanges`, `wear`. The forms for accepting, returning and discarding send the `version` the page showed. Allowing a rule changes it.
-**Produces:** form actions `acceptRequest`, `returnRequest`, `discardRequest` and `takeBackRequest` on the character page; `ChangesTable { changes: ReturnType<typeof buildChanges> }`, which also replaces that page's own before and after tables.
+**Produces:** form actions `acceptRequest`, `returnRequest`, `discardRequest` and `takeBackRequest` on the character page; `ChangesTable { changes: ReturnType<typeof buildChanges> }`, which also replaces that page's own before and after tables. `requestFor(me, listed, lookup)` and `homeRequests(me, party, lookup)`: the DM gets the content of a request only while it waits for them. `waitingRequests` also lists unsent requests of a removed player, since only the DM can discard those.
 
 - [ ] **Home page:** waiting requests are listed with the drafts, newest first, as "Mira: level 3 → 4" or "Mira: changes", with who sent it and how many points are open or broken. A player sees their own request with its state. Other players see nothing of it.
 - [ ] **Character page, DM:** the player's note, `ChangesTable`, rule problems with **Allow, because…**, warnings, what's still open, then **Accept**, **Return** with a required note, and **Discard** after a confirmation. Accept is disabled while a problem stands, with the reason next to it.

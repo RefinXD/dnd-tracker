@@ -52,6 +52,38 @@
 	</section>
 {/if}
 
+{#if data.requests.length}
+	<section aria-labelledby="requests">
+		<h2 id="requests" class="title">{data.dm ? 'Waiting for you' : 'Your changes'}</h2>
+		<p class="mut">{data.dm ? 'Changes your players sent. Their sheets stay as they are until you accept.' : 'Only you and the DM can see these. Your sheet stays as it is until the DM accepts.'}</p>
+		<ul class="grid">
+			{#each data.requests as r (r.id)}
+				<li>
+					<a class="card pc" href="/characters/{r.id}">
+						<span class="name">{r.name}: {r.title}</span>
+						{#if data.dm && r.state === 'submitted'}<span class="mut">{r.owner ?? 'A removed player'} sent it {r.sent}</span>{/if}
+						<span class="status">
+							{#if data.dm && r.state !== 'submitted'}
+								<span class="warn">Its player was removed. Discard it to give the character to someone else</span>
+							{:else if data.dm}
+								{#if r.problems}<span class="bad">{count(r.problems, 'rule problem')}</span>{/if}
+								{#if r.toSettle}<span class="warn">{r.toSettle} still open</span>{/if}
+								{#if !r.problems && !r.toSettle}<span class="good">Ready to accept</span>{/if}
+							{:else if r.state === 'submitted'}
+								<span class="good">The DM is looking at it</span>
+							{:else if r.state === 'returned'}
+								<span class="warn">The DM returned it with a note</span>
+							{:else}
+								<span class="mut">Not sent yet</span>
+							{/if}
+						</span>
+					</a>
+				</li>
+			{/each}
+		</ul>
+	</section>
+{/if}
+
 {#if data.drafts.length}
 	<section aria-labelledby="drafts">
 		<h2 id="drafts" class="title">{data.dm ? 'Drafts to review' : data.drafts.length > 1 ? 'Your characters' : 'Your character'}</h2>

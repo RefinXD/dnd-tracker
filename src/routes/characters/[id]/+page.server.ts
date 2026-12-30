@@ -7,7 +7,8 @@ import { allow, disallow, readReason, reviewBuild } from '#lib/server/party/core
 import { buildChanges } from '#lib/builder/changes.ts';
 import { acLine, gearReminders, isProficient, wear } from '#lib/rules/index.ts';
 import { changeItem, itemChangeFrom, itemChoices, setAcBonus, setTraining } from '#lib/server/party/equipment.ts';
-import { changeRequestBuild, openRequest } from '#lib/server/party/requests.ts';
+import { acceptRequest, changeRequestBuild, discardRequest, openRequest, returnRequest, takeBackRequest, type Refused } from '#lib/server/party/requests.ts';
+import { requestFor } from '#lib/server/party/request-view.ts';
 import { openPoints } from '#lib/server/party/settle.ts';
 import { acceptDraft, canManage, canSee, changeBuild, getCharacter, members, OPEN_REQUEST, returnDraft, saveAnswers, sendToPlayer, setOwner, submitDraft, takeBack, versionOf } from '#lib/server/party/store.ts';
 import { formValues } from '#lib/server/library/core.ts';
@@ -63,6 +64,7 @@ export const load = (({ locals, params, url }) => {
 			acChange: c.acChange && { on: new Date(c.acChange.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' }), text: c.acChange.text },
 			reminders: gearReminders(build, c.items, lookup).map((i) => i.message)
 		},
+		request: requestFor(me, found, lookup),
 		acLine: acLine(build, c.items, lookup),
 		owner,
 		draft: draft && {
@@ -91,6 +93,9 @@ function noteFrom(form: FormData): string | undefined {
 	const note = String(form.get('note') ?? '').trim();
 	return note.length > 1000 ? undefined : note;
 }
+
+/** Who may decide on a request is checked where it's saved. The message goes next to the buttons. */
+const answered = (result: { ok: true } | Refused, done: string) => (result.ok ? { done } : fail(400, { requestProblem: result.message }));
 
 const ownerFrom = (form: FormData) => String(form.get('owner') ?? '') || null;
 
@@ -153,6 +158,25 @@ export const actions = {
 		if (!note) return fail(400, { problem: 'Write what the player should change, at most 1,000 characters.' });
 		if (!returnDraft(me.campaignId, params.id, note)) return fail(400, { problem: "There's nothing to return. Reload the page." });
 		return { done: 'Returned to the player with your note.' };
+	},
+
+	// Requests to change an accepted character.
+	acceptRequest: async ({ locals, params, request }) => {
+		const { me, character } = find(locals, params.id);
+		return answered(acceptRequest(me, params.id, String((await request.formData()).get('version') ?? '')), `Accepted. The sheet of ${character.name} is up to date.`);
+	},
+	returnRequest: async ({ locals, params, request }) => {
+		const { me, owner } = find(locals, params.id);
+		const form = await request.formData();
+		return answered(returnRequest(me, params.id, { note: String(form.get('note') ?? ''), version: String(form.get('version') ?? '') }), `Returned to ${owner} with your note.`);
+	},
+	discardRequest: async ({ locals, params, request }) => {
+		const { me, character } = find(locals, params.id);
+		return answered(discardRequest(me, params.id, String((await request.formData()).get('version') ?? '')), `Discarded. ${character.name} stays as they are.`);
+	},
+	takeBackRequest: ({ locals, params }) => {
+		const { me } = find(locals, params.id);
+		return answered(takeBackRequest(me, params.id), 'You have it again. The DM no longer sees it.');
 	},
 
 	// The equipment list. Who may change it is checked where it's saved.
