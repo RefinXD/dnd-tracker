@@ -1,9 +1,9 @@
 // A build out of what a page sent, which can be anything: every property is read by a rule of its own, and what has none
 // is dropped. Whether the choices are legal is up to the checker. What it wouldn't notice is refused here.
 // Kept free of the server and the database. Tested in ./builder.test.ts.
-import { ABILITIES, CLASSES, MAGIC_INITIATE, PICK_GROUPS, SKILLS } from '../rules/index.ts';
+import { ABILITIES, CLASSES, MAGIC_INITIATE, PICK_GROUPS, SKILLS, bonusSplits, givers } from '../rules/index.ts';
 import type { Build, ClassLevel, Entry, FeatPick, OptionPick, Scores, SpellPick } from '../rules/types.ts';
-import { featId, type Content } from './options.ts';
+import { featId, splitId, type Content } from './options.ts';
 
 const PROBLEM = "This character couldn't be read. Reload the page.";
 const MOST_TEXT = 100;
@@ -22,46 +22,51 @@ type Read<T> = (x: unknown) => T;
 /** A rule for every property there is: a new one doesn't compile until it has a rule too. */
 type Rules<T> = { [K in keyof Required<T>]: Read<NonNullable<T[K]>> };
 
-/** Reads what the page sent. `keep` is the stored build: the kept properties come from it, and an id it already has is fine even when the library lost it. */
-export function readBuild(input: unknown, keep: Build, content: Content): { ok: true; build: Build } | { ok: false; problem: string } {
+/**
+ * Reads what the page sent. `keep` is the stored build: the kept properties come from it. What it already has is fine even
+ * when the library lost it, and so is what the player's stored `draft` has.
+ */
+export function readBuild(input: unknown, keep: Build, content: Content, draft: Build = keep): { ok: true; build: Build } | { ok: false; problem: string } {
 	try {
-		return { ok: true, build: read(input, keep, content) };
+		return { ok: true, build: read(input, keep, content, draft) };
 	} catch (e) {
 		if (e instanceof Unreadable) return { ok: false, problem: e.message };
 		throw e;
 	}
 }
 
-function read(input: unknown, keep: Build, { lookup }: Content): Build {
+function read(input: unknown, keep: Build, { lookup }: Content, draft: Build): Build {
+	const stored = [keep, draft];
+	const from = <T>(list: (b: Build) => T[]) => stored.flatMap(list);
 	const id = (type: Entry['type'], ...had: (string | undefined)[]): Read<string> => (x) => (typeof x === 'string' && (had.includes(x) || lookup(x)?.type === type) ? x : refuse());
 	const known = (table: object, ...had: (string | undefined)[]): Read<string> => (x) => (typeof x === 'string' && (Object.hasOwn(table, x) || had.includes(x)) ? x : refuse());
-	const classId = known(CLASSES, ...[...keep.classes, ...keep.feats, ...keep.options, ...keep.spells].map((x) => x.classId));
-	const skill = known(SKILLS, ...keep.skills, ...keep.expertise, ...keep.feats.map((f) => f.skill));
+	const classId = known(CLASSES, ...from((b) => [...b.classes, ...b.feats, ...b.options, ...b.spells].map((x) => x.classId)));
+	const skill = known(SKILLS, ...from((b) => [...b.skills, ...b.expertise, ...b.feats.map((f) => f.skill)]));
 
 	const classLevel: Rules<ClassLevel> = {
 		classId,
 		level: whole(1, 20),
-		subclassId: id('subclass', ...keep.classes.map((c) => c.subclassId)),
+		subclassId: id('subclass', ...from((b) => b.classes.map((c) => c.subclassId))),
 		hpRolls: list(20, (roll) => (roll === null ? null : whole(1, 20)(roll)))
 	};
 	const feat: Rules<FeatPick> = {
-		featId: id('feat', ...keep.feats.map((f) => f.featId)),
+		featId: id('feat', ...from((b) => b.feats.map((f) => f.featId))),
 		from: oneOf('background', 'species', 'level', 'fighting-style'),
 		classId,
 		classLevel: whole(1, 20),
 		asi: object(scores(0, 2)),
-		spellList: known(CLASSES, ...keep.feats.map((f) => f.spellList)),
+		spellList: known(CLASSES, ...from((b) => b.feats.map((f) => f.spellList))),
 		skill,
 		mastery: text,
 		detail: text
 	};
-	const option: Rules<OptionPick> = { classId, group: known(PICK_GROUPS, ...keep.options.map((o) => o.group)), name: text };
-	const spell: Rules<SpellPick> = { spellId: id('spell', ...keep.spells.map((p) => p.spellId)), classId, grantedBy: text, prepared: tick };
+	const option: Rules<OptionPick> = { classId, group: known(PICK_GROUPS, ...from((b) => b.options.map((o) => o.group))), name: text };
+	const spell: Rules<SpellPick> = { spellId: id('spell', ...from((b) => b.spells.map((p) => p.spellId))), classId, grantedBy: text, prepared: tick };
 	const rules: Rules<Sent> = {
 		version: (x) => (x === 2 ? x : refuse()),
-		speciesId: id('species', keep.speciesId),
-		lineageId: id('lineage', keep.lineageId),
-		backgroundId: id('background', keep.backgroundId),
+		speciesId: id('species', ...from((b) => [b.speciesId])),
+		lineageId: id('lineage', ...from((b) => [b.lineageId])),
+		backgroundId: id('background', ...from((b) => [b.backgroundId])),
 		abilityMethod: oneOf('point-buy', 'standard-array', 'rolled', ...(keep.abilityMethod === 'manual' ? (['manual'] as const) : [])),
 		baseScores: object(scores(1, 30), ABILITIES),
 		backgroundBonuses: object(scores(0, 2)),
@@ -82,12 +87,18 @@ function read(input: unknown, keep: Build, { lookup }: Content): Build {
 
 	if (new Set(b.classes.map((c) => c.classId)).size < b.classes.length) refuse();
 	if (b.classes.some((c) => c.hpRolls?.some((roll) => (roll ?? 0) > (CLASSES[c.classId]?.hitDie ?? 20)))) refuse();
-	if (b.bonusesIncluded && ABILITIES.some((a) => b.backgroundBonuses[a])) refuse(); // they would count twice
+	// Bonuses that are in the scores already must not count twice: they stay there, with their background, or the split says where they went.
+	if (b.bonusesIncluded && (b.backgroundId !== keep.backgroundId || ABILITIES.some((a) => b.backgroundBonuses[a]))) refuse();
+	if (keep.bonusesIncluded && !b.bonusesIncluded && !bonusSplits().some((s) => splitId(s) === splitId(b.backgroundBonuses))) refuse();
 	// The checker doesn't know what other features give, so a spell from one can't be new.
-	const chosen = (p: SpellPick) => b.feats.some((f) => (f.featId === MAGIC_INITIATE ? featId(f) : f.featId) === p.grantedBy && (f.featId === MAGIC_INITIATE || lookup(f.featId)?.spellChoice));
-	const had = (p: SpellPick) => keep.spells.some((k) => k.spellId === p.spellId && k.classId === p.classId && k.grantedBy === p.grantedBy);
-	if (b.spells.some((p) => !had(p) && (p.classId === undefined ? !chosen(p) : p.grantedBy !== undefined))) refuse();
-	return b;
+	const chosen = (p: SpellPick) => b.feats.some((f) => (f.featId === MAGIC_INITIATE ? !!f.spellList && featId(f) === p.grantedBy : f.featId === p.grantedBy && lookup(f.featId)?.spellChoice));
+	const has = (x: Build, p: SpellPick) => x.spells.some((k) => k.spellId === p.spellId && k.classId === p.classId && k.grantedBy === p.grantedBy);
+	if (b.spells.some((p) => !stored.some((x) => has(x, p)) && (p.classId === undefined ? !chosen(p) : p.grantedBy !== undefined))) refuse();
+	// And one it had goes with what gave it, unless that was missing before.
+	const [gives, gave] = [givers(b, lookup), givers(keep, lookup)];
+	if (b.spells.some((p) => p.grantedBy !== undefined && !gives.has(p.grantedBy) && (gave.has(p.grantedBy) || !has(keep, p)))) refuse();
+	// Only a wizard prepares a part of what they have. Anything else would be a change that nobody sees.
+	return { ...b, spells: b.spells.map((p) => (p.classId !== undefined && p.classId !== 'wizard' && !p.prepared ? { ...p, prepared: true } : p)) };
 }
 
 const record = (x: unknown): Record<string, unknown> => (typeof x === 'object' && x !== null && !Array.isArray(x) ? (x as Record<string, unknown>) : refuse());

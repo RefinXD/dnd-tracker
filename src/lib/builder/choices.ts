@@ -2,10 +2,10 @@
 // What is legal comes from the rules checker. Kept free of the server and the database. Tested in ./builder.test.ts.
 import {
 	ABILITIES, ABILITY_NAMES, ASI_FEAT, CLASSES, FIXED_OPTIONS, MAGIC_INITIATE, MAGIC_INITIATE_LISTS, SKILLS, SUBCLASS_LEVEL,
-	canMaster, casterOf, checkBuild, expertSkills, expertisePicks, featPrereqProblems, featSpells, grantedSpells, maxSpellLevel, momentOf, onSpellList, optionCount, optionKey, optionNeeds, problems,
+	canMaster, casterOf, checkBuild, expertSkills, expertisePicks, featPrereqProblems, featSpells, fightingStyles, grantedSpells, maxSpellLevel, momentOf, onSpellList, optionCount, optionKey, optionNeeds, problems,
 	raisesOf, scoresOverCap, skillPicks, skillProficiencies, skillsExceptFeatSkill, spellCounts, toSettle, totalLevel
 } from '../rules/index.ts';
-import type { Build, ClassLevel, Entry, FeatPick, Issue, Scores, SpellPick } from '../rules/types.ts';
+import type { Ability, Build, ClassLevel, Entry, FeatPick, Issue, Scores, SpellPick } from '../rules/types.ts';
 import { skillName } from '../library/fields.ts';
 import {
 	METHODS, byName, classSpells, featId, featName, groupName, initiate, markOwned, option, originFeatOptions, splitId, splitName, splitOptions, subclassOptions,
@@ -49,6 +49,11 @@ const TITLES: Record<SectionId, string> = {
 const SUGGEST: SectionId[] = ['classes', 'feats', 'spells', 'options', 'origin'];
 const UNDECIDED = 'Not decided yet';
 const NO_COUNT = 99;
+/** Spells from features that have no field yet, said next to the class's spells from that level. */
+const UNPLACED: { id: string; level: number; help: string }[] = [
+	{ id: 'warlock', level: 11, help: "The app doesn't have a place for your Mystic Arcanum yet. Put it in your note." },
+	{ id: 'college-of-lore', level: 6, help: "The app doesn't have a place for your Magical Discoveries yet. Put them in your note." }
+];
 const RAISE_CODES = ['feat-asi', 'asi-shape', 'half-feat', 'feat-asi-score', 'feat-raises-unknown'];
 const MOST_TEXT = 100;
 const ONE_UP: Partial<Scores>[] = ABILITIES.map((a) => ({ [a]: 1 }));
@@ -60,7 +65,7 @@ const INCREASES: Partial<Scores>[] = [...ABILITIES.map((a) => ({ [a]: 2 })), ...
  * field, or in `other` when there is no field for it.
  */
 export function choicesFor(base: Build, now: Build, content: Content): { sections: Section[]; other: Issue[] } {
-	const { sections, places } = describe(now, content);
+	const { sections, places } = describe(now, content, base);
 	const fields = new Map(sections.flatMap((s) => s.fields.map((f) => [f.name, f])));
 	const other: Issue[] = [];
 	for (const issue of checkBuild(now, content.lookup)) {
@@ -106,8 +111,8 @@ function block(options: Option[], id: string, message: string, { lookup }: Conte
 	o.blocked = o.blocked ? `${o.blocked}; ${why}` : why;
 }
 
-/** The sections without their issues, and for each part of the build that an issue can be about, the field it's in. */
-export function describe(b: Build, content: Content): { sections: Section[]; places: Map<string, Place> } {
+/** The sections without their issues, and for each part of the build that an issue can be about, the field it's in. `base` is what the player started from. */
+export function describe(b: Build, content: Content, base: Build = b): { sections: Section[]; places: Map<string, Place> } {
 	const { lookup, catalog } = content;
 	const sections: Section[] = [];
 	const places = new Map<string, Place>();
@@ -191,14 +196,29 @@ export function describe(b: Build, content: Content): { sections: Section[]; pla
 			const mine = from('level', c.classId);
 			const levels = new Set([...(rules?.asiLevels ?? []).filter((l) => l <= c.level), ...mine.flatMap(({ f }) => f.classLevel ?? [])]);
 			for (const at of [...levels].sort((x, y) => x - y))
-				slot(`feat.${c.classId}.${at}`, { from: 'level', classId: c.classId, classLevel: at }, `${className(c.classId)} ${at} feat`, mine.filter(({ f }) => f.classLevel === at), () => featsOfKind((kind) => !kind || kind === 'general' || (kind === 'epic-boon' && at >= 19)), [`feats.${c.classId}.${at}`]);
+				slot(`feat.${c.classId}.${at}`, { from: 'level', classId: c.classId, classLevel: at }, `${className(c.classId)} ${at} feat`, mine.filter(({ f }) => f.classLevel === at), () => levelFeats(c.classId, at), [`feats.${c.classId}.${at}`]);
 			const styles = from('fighting-style', c.classId);
-			if (styles.length || (rules?.fightingStyleLevel && c.level >= rules.fightingStyleLevel))
-				slot(`feat.${c.classId}.style`, { from: 'fighting-style', classId: c.classId }, `${className(c.classId)} Fighting Style`, styles, () => featsOfKind((kind) => kind === 'fighting-style'), [`feats.${c.classId}.fighting-style`]);
+			// A second place opens once the first is filled. Styles without a place are with the last one.
+			const places = Math.max(styles.length ? 1 : 0, Math.min(fightingStyles(c), styles.length + 1));
+			for (let n = 0; n < places; n++) {
+				const last = n === places - 1;
+				slot(`feat.${c.classId}.style${n ? n + 1 : ''}`, { from: 'fighting-style', classId: c.classId }, `${n ? 'Second ' : ''}${className(c.classId)} Fighting Style`, styles.slice(n, last ? undefined : n + 1), () => featsOfKind((e) => e.featKind === 'fighting-style'), last ? [`feats.${c.classId}.fighting-style`] : []);
+			}
 		}
 
-		function featsOfKind(fits: (kind: Entry['featKind']) => boolean): Option[] {
-			return entriesOfType('feat').filter((e) => fits(e.featKind)).map(option).sort(byName);
+		function featsOfKind(fits: (e: Entry) => boolean): Option[] {
+			return entriesOfType('feat').filter(fits).map(option).sort(byName);
+		}
+		/** Any feat the character can qualify for at that level. The ones that aren't general say what they are. */
+		function levelFeats(classId: string, classLevel: number): Option[] {
+			const { level } = momentOf(b, { from: 'level', classId, classLevel }, lookup);
+			const called = (options: Option[], what: string) => options.map((o) => ({ ...o, name: o.name.endsWith(')') ? `${o.name.slice(0, -1)}, ${what})` : `${o.name} (${what})` }));
+			return [
+				...featsOfKind((e) => !e.featKind || e.featKind === 'general'),
+				...called(originFeatOptions(content), 'origin feat'),
+				...called(classes.some(fightingStyles) ? featsOfKind((e) => e.featKind === 'fighting-style') : [], 'Fighting Style feat'),
+				...called(featsOfKind((e) => e.featKind === 'epic-boon' && (e.prereq?.minLevel ?? 19) <= level), 'epic boon')
+			];
 		}
 
 		/**
@@ -222,8 +242,13 @@ export function describe(b: Build, content: Content): { sections: Section[]; pla
 			if (!here) return;
 			places.set(here.key, { field: name, option: value });
 			const feat = lookup(here.f.featId);
-			for (const a of ABILITIES) if (here.f.asi?.[a] || feat?.effects?.abilities?.[a]) places.set(`scores.${a}`, { field: name, option: value });
+			for (const a of ABILITIES) if ((here.f.asi?.[a] || feat?.effects?.abilities?.[a]) && blamed(a, feat)) places.set(`scores.${a}`, { field: name, option: value });
 			if (feat) inside(name, feat, here);
+		}
+
+		/** Whether a score that is too high can be due to this feat. An epic boon may go past 20, so another raise comes first. */
+		function blamed(a: Ability, feat?: Entry): boolean {
+			return feat?.featKind !== 'epic-boon' || !b.feats.some((x) => x.asi?.[a] && lookup(x.featId)?.featKind !== 'epic-boon');
 		}
 
 		/** The choices inside a feat. One it doesn't have shows only when something is filled in, so it can be taken out. */
@@ -232,15 +257,17 @@ export function describe(b: Build, content: Content): { sections: Section[]; pla
 			const raised = splitId(f.asi ?? {});
 			if (raises || raised) {
 				const ways = feat.id === ASI_FEAT ? INCREASES : ONE_UP.filter((asi) => raises?.some((a) => asi[a]));
+				const tooHigh = (asi?: Partial<Scores>) => scoresOverCap({ ...b, feats: b.feats.map((x) => (x === f ? { ...f, asi } : x)) }, lookup);
+				const already = tooHigh().map((o) => o.message); // because of something else
 				const options = ways.map((asi): Option => {
 					const raise = { id: splitId(asi), name: splitName(asi) };
 					if (raise.id === raised) return raise;
-					const over = scoresOverCap({ ...b, feats: b.feats.map((x) => (x === f ? { ...f, asi } : x)) }, lookup).find((o) => asi[o.ability]);
+					const over = tooHigh(asi).find((o) => asi[o.ability] && !already.includes(o.message));
 					return over ? { ...raise, blocked: over.message.replace(/\.$/, '') } : raise;
 				});
 				select(`${name}.raise`, 'Raises', raised, options, raises && (feat.featKind || feat.raises) ? UNDECIDED : 'Nothing', {
 					called: splitName(f.asi ?? {}),
-					about: [...RAISE_CODES.map((code) => `${code} ${key}`), ...ABILITIES.filter((a) => f.asi?.[a]).map((a) => `scores.${a}`)]
+					about: [...RAISE_CODES.map((code) => `${code} ${key}`), ...ABILITIES.filter((a) => f.asi?.[a] && blamed(a, feat)).map((a) => `scores.${a}`)]
 				});
 			}
 			if (feat.skillOrExpertise || f.skill) {
@@ -290,6 +317,7 @@ export function describe(b: Build, content: Content): { sections: Section[]; pla
 			const { kind } = casterOf(classId, c.subclassId, lookup);
 			const casts = c.level > 0 && kind !== 'none';
 			const want = counted ? spellCounts(b, classId, lookup) : { cantrips: casts ? NO_COUNT : 0, prepared: casts ? NO_COUNT : 0, book: 0 };
+			const unplaced = UNPLACED.find((x) => (x.id === classId || x.id === c.subclassId) && c.level >= x.level)?.help;
 			const help = casts && !counted ? "The app doesn't know how many this subclass gets." : undefined;
 			const own = classSpells(b, classId, lookup);
 			const offer = (from: number, to: number) => (casts ? entriesOfType('spell').filter((e) => (e.level ?? 0) >= from && (e.level ?? 0) <= to && onSpellList(e, c, lookup)) : []);
@@ -301,7 +329,7 @@ export function describe(b: Build, content: Content): { sections: Section[]; pla
 				spellChecks('book.wizard', 'Spellbook', want.book, learned(false), levelled, { atLeast: true, help: 'The book can hold more: spells can be copied into it.', about: ['spellbook spells.wizard'] });
 				checks('prepared.wizard', 'Wizard prepared spells', want.prepared, own.levelled.filter((p) => p.prepared).map((p) => p.spellId), spellList([], own.levelled.map((p) => p.spellId), learned(false)), { help: 'Only spells in the spellbook can be prepared.', about: ['spell-count spells.wizard'] });
 			} else if (want.prepared || own.levelled.length) {
-				spellChecks(`prepared.${classId}`, `${className(classId)} prepared spells`, want.prepared, learned(false), levelled, { help, about: [`spell-count spells.${classId}`] });
+				spellChecks(`prepared.${classId}`, `${className(classId)} prepared spells`, want.prepared, learned(false), levelled, { help: help ?? unplaced, about: [`spell-count spells.${classId}`] });
 			}
 		}
 
@@ -327,7 +355,8 @@ export function describe(b: Build, content: Content): { sections: Section[]; pla
 	}
 
 	function skillChecks(name: 'skills' | 'expertise', label: string, picked: string[], picks: ReturnType<typeof skillPicks>, after: (chosen: string[]) => ReturnType<typeof skillPicks>, offered: string[], owned: Set<string>) {
-		if (!picks.slots.length && !picked.length) return;
+		const count = picks.slots.length - picks.idle.length;
+		if (!count && !picked.length) return;
 		const allowed = offered.filter((s) => picked.includes(s) || picks.slots.some((x) => !x.from || x.from.includes(s)));
 		const room = picks.open.length + picks.spare.length > 0;
 		const lost = picked.filter((s) => !allowed.includes(s));
@@ -337,7 +366,7 @@ export function describe(b: Build, content: Content): { sections: Section[]; pla
 		const tools = picks.slots.filter((s) => s.optional).length;
 		// A skill that something else gives as well doesn't use up a pick.
 		const free = name === 'skills' ? picked.filter((s) => owned.has(s)).length : 0;
-		checks(name, label, picks.slots.length + free, picked, options, { help: tools ? `You can take tools instead of ${tools} of these. Leave those picks empty, and name the tools in your note.` : undefined, about: [name] });
+		checks(name, label, count + free, picked, options, { help: tools ? `You can take tools instead of ${tools} of these. Leave those picks empty, and name the tools in your note.` : undefined, about: [name] });
 		for (const s of picked) places.set(`${name}.${s}`, { field: name, option: s });
 	}
 
@@ -398,14 +427,18 @@ export function describe(b: Build, content: Content): { sections: Section[]; pla
 		select('species', 'Species', b.speciesId, all('species'), undefined, { about: ['speciesId'] });
 		const lineages = all('lineage', (e) => e.parent === b.speciesId);
 		if (species?.needsLineage || lineages.length || b.lineageId) select('lineage', 'Lineage', b.lineageId ?? '', lineages, species?.needsLineage ? UNDECIDED : 'No lineage', { about: ['lineageId'] });
-		select('background', 'Background', b.backgroundId, all('background'), undefined, { about: ['backgroundId'] });
+		const waits = b.bonusesIncluded && `say first where the bonuses from ${lookup(b.backgroundId)?.name ?? 'the background'} went`;
+		const backgrounds = all('background').map((o) => (waits && o.id !== b.backgroundId ? { ...o, blocked: waits } : o));
+		select('background', 'Background', b.backgroundId, backgrounds, undefined, { about: ['backgroundId'] });
 	}
 
 	function scoreFields() {
 		const start = b.bonusesIncluded ? ['baseScores', ...ABILITIES.map((a) => `baseScores.${a}`)] : [];
 		const methods = (Object.keys(METHODS) as Build['abilityMethod'][]).filter((m) => m !== 'manual' || b.abilityMethod === 'manual');
 		select('method', 'How the scores were made', b.abilityMethod, methods.map((id) => ({ id, name: METHODS[id] })), undefined, { about: b.bonusesIncluded ? [] : ['baseScores'] });
-		select('split', 'Background bonuses', splitId(b.backgroundBonuses), splitOptions(b, lookup), UNDECIDED, { called: splitName(b.backgroundBonuses), about: ['backgroundBonuses', ...start] });
+		// Undecided means the old background's bonuses are in the scores again, so not with another background.
+		const settled = base.bonusesIncluded && !b.bonusesIncluded && b.backgroundId !== base.backgroundId;
+		select('split', 'Background bonuses', splitId(b.backgroundBonuses), splitOptions(b, lookup), settled ? undefined : UNDECIDED, { called: splitName(b.backgroundBonuses), about: ['backgroundBonuses', ...start] });
 		const unplaced = ABILITIES.filter((a) => !places.has(`scores.${a}`)); // no feat raised it
 		if (b.bonusesIncluded) {
 			for (const a of unplaced) places.set(`scores.${a}`, { field: 'split' });

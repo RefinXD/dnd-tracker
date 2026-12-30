@@ -1,6 +1,6 @@
 // Comparing two builds or two sheets. Kept free of the server and the database, so a page can use it too.
 // Tested in ./builder.test.ts, ../server/party/settle.test.ts and party.test.ts.
-import { ABILITIES, ABILITY_NAMES, CLASSES, MAGIC_INITIATE, computeSheet, type Sheet } from '../rules/index.ts';
+import { ABILITIES, ABILITY_NAMES, CLASSES, MAGIC_INITIATE, bonusSplits, computeSheet, type Sheet } from '../rules/index.ts';
 import type { Build, FeatPick, Lookup, Scores, SpellPick } from '../rules/types.ts';
 import { signed, skillName } from '../library/fields.ts';
 import { METHODS, classSpells, featId, featName, groupName, minus, splitName } from './options.ts';
@@ -103,6 +103,21 @@ export function featChoice(f: FeatPick, lookup: Lookup): string {
 	return `${featName(featId(f), lookup)}${inside.length ? ` (${inside.join(', ')})` : ''}`;
 }
 
+/** Starting scores that were changed. When the import had the bonuses included, they follow from the split. */
+function startingScores(b: Build, imported: Build, lookup: Lookup): string[] {
+	const was = imported.baseScores;
+	const changed = (start: Scores) => ABILITIES.filter((a) => b.baseScores[a] !== start[a]).map((a) => `${ABILITY_NAMES[a]} ${b.baseScores[a]} instead of ${start[a]}`);
+	if (!imported.bonusesIncluded) return changed(was);
+	if (b.backgroundId === imported.backgroundId) return changed(minus(was, b.backgroundBonuses));
+	// With another background, nothing else says where the bonuses of the old one went.
+	const old = lookup(imported.backgroundId);
+	const name = old?.name ?? imported.backgroundId;
+	const split = bonusSplits(old?.abilityOptions).find((s) => !changed(minus(was, s)).length);
+	if (split) return [`Without ${splitName(split)} from ${name}`];
+	const list = (s: Scores) => ABILITIES.map((a) => s[a]).join(', ');
+	return [`${list(b.baseScores)}. They were ${list(was)} with the bonuses from ${name}, and those don't explain the difference`];
+}
+
 function choicesOf(b: Build, imported: Build, lookup: Lookup): Map<string, string[]> {
 	const out = new Map<string, string[]>();
 	const put = (label: string, ...values: string[]) => out.set(label, [...(out.get(label) ?? []), ...values.filter(Boolean)]);
@@ -116,10 +131,9 @@ function choicesOf(b: Build, imported: Build, lookup: Lookup): Map<string, strin
 	put('Background', nameOf(b.backgroundId));
 	put('Background bonuses', splitName(b.backgroundBonuses));
 	put('Score method', METHODS[b.abilityMethod]);
-	// Starting scores follow from the split when the import had them included, so they show only when they were changed.
-	const start = imported.bonusesIncluded ? minus(imported.baseScores, b.backgroundBonuses) : imported.baseScores;
-	for (const a of ABILITIES) if (b.baseScores[a] !== start[a]) put('Starting scores', `${ABILITY_NAMES[a]} ${b.baseScores[a]} instead of ${start[a]}`);
+	put('Starting scores', ...startingScores(b, imported, lookup));
 	put('Classes', ...b.classes.map((c) => `${className(c.classId)} ${c.level}`));
+	put('Starting class', className(b.classes[0]?.classId ?? ''));
 	put('Hit point method', b.hpMethod === 'rolled' ? 'Rolled' : 'Average');
 	if (b.hpMethod === 'rolled') put('Hit point rolls', ...b.classes.flatMap((c) => (c.hpRolls ?? []).slice(0, c.level).flatMap((roll, i) => (roll ? [`${className(c.classId)} ${i + 1}: ${roll}`] : []))));
 	put('Origin feats', ...b.feats.filter((f) => f.from === 'background' || f.from === 'species').map((f) => featChoice(f, lookup)));

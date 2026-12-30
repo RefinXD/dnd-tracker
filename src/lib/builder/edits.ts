@@ -2,12 +2,12 @@
 // place is gone, such as the feat of a level the character no longer has, is taken out, with a line to tell the player.
 // Which fields there are and what they offer comes from ./choices.ts. Kept free of the server and the database.
 // Tested in ./builder.test.ts.
-import { ABILITIES, CLASSES, PICK_GROUPS, SUBCLASS_LEVEL, casterOf, checkBuild, expertisePicks, optionCount, optionKey, totalLevel } from '../rules/index.ts';
-import type { Ability, Build, ClassLevel, FeatPick, Lookup, SpellPick } from '../rules/types.ts';
+import { ABILITIES, CLASSES, PICK_GROUPS, SUBCLASS_LEVEL, bonusSplits, casterOf, checkBuild, expertisePicks, givers, optionCount, totalLevel } from '../rules/index.ts';
+import type { Ability, Build, ClassLevel, FeatPick, Lookup, Scores, SpellPick } from '../rules/types.ts';
 import { skillName } from '../library/fields.ts';
 import { featChoice } from './changes.ts';
 import { describe, type Field } from './choices.ts';
-import { featId, featName, initiate, minus, readSplit, type Content, type Option } from './options.ts';
+import { featName, initiate, minus, readSplit, type Content, type Option } from './options.ts';
 
 /** Reads as "Removed: <what>, because <why>." */
 export interface Removed {
@@ -24,10 +24,11 @@ const className = (id = '') => CLASSES[id]?.name ?? id;
 /**
  * Sets one field from `choicesFor` to `values`: the picks of a list, or one value, with none for "not decided yet". A name
  * or a value the build doesn't offer changes nothing. `base` is the build the player started from. With it, a split of
- * bonuses that were already in the scores can be corrected: the final scores stay the ones the player knows.
+ * bonuses that were already in the scores can be corrected: the final scores stay the ones the player knows. With another
+ * background the starting scores stay instead.
  */
 export function setField(b: Build, name: string, values: string[], content: Content, base: Build = b): Edited {
-	const { sections, places } = describe(b, content);
+	const { sections, places } = describe(b, content, base);
 	const field = sections.flatMap((s) => s.fields).find((f) => f.name === name);
 	if (!field || !answers(field, values)) return { build: b, removed: [] };
 	const [kind, ...path] = name.split('.');
@@ -47,7 +48,10 @@ export function addLevel(b: Build, classId: string): Build {
 
 export function removeClass(b: Build, classId: string, { lookup }: Content): Edited {
 	const classes = b.classes.filter((c) => c.classId !== classId);
-	return classes.length === b.classes.length ? { build: b, removed: [] } : settle(b, { ...b, classes }, lookup);
+	if (classes.length === b.classes.length) return { build: b, removed: [] };
+	// The class that is now first has a level that gives the whole die.
+	if (classes.length && classes[0] !== b.classes[0] && classes[0].hpRolls?.[0]) classes[0] = { ...classes[0], hpRolls: [null, ...classes[0].hpRolls.slice(1)] };
+	return settle(b, { ...b, classes }, lookup);
 }
 
 /** Whether these values differ from what the field has, and could be an answer. The setters check lists and the range of numbers. */
@@ -126,16 +130,19 @@ const SETTERS: Record<string, (change: Change, ...path: string[]) => Build> = {
 	},
 	species: ({ b, value }) => ({ ...b, speciesId: value }),
 	lineage: ({ b, value }) => put(b, 'lineageId', value),
-	background: ({ b, value }) => ({ ...b, backgroundId: value }),
+	background: ({ b, value }) => (b.bonusesIncluded ? b : { ...b, backgroundId: value }), // the split comes first
 	method: ({ b, value }) => ({ ...b, abilityMethod: value as Build['abilityMethod'] }),
-	split({ b, base, value }) {
+	split({ b, base, value, content: { lookup }, removed }) {
 		const split = readSplit(value);
 		// The scores the player knows, unless they have typed new starting scores since they said where the bonuses went.
-		const start = minus(base.baseScores, b.backgroundBonuses);
-		const included = b.bonusesIncluded || (base.bonusesIncluded && ABILITIES.every((a) => b.baseScores[a] === start[a]));
-		if (!included) return { ...b, backgroundBonuses: split };
+		const same = !!base.bonusesIncluded && b.backgroundId === base.backgroundId;
+		const known = same && bonusSplits(lookup(base.backgroundId)?.abilityOptions).some((s) => sameScores(b.baseScores, minus(base.baseScores, s)));
 		const final = b.bonusesIncluded ? b.baseScores : base.baseScores;
-		if (!value) return { ...b, baseScores: final, backgroundBonuses: {}, bonusesIncluded: true };
+		if (!value && (b.bonusesIncluded || same)) {
+			if (!b.bonusesIncluded && !known) removed.push({ what: 'The starting scores you entered', why: `the scores include the bonuses from ${lookup(b.backgroundId)?.name ?? 'the background'} again` });
+			return { ...b, baseScores: final, backgroundBonuses: {}, bonusesIncluded: true };
+		}
+		if (!b.bonusesIncluded && !known) return { ...b, backgroundBonuses: split };
 		return { ...put(b, 'bonusesIncluded', undefined), baseScores: minus(final, split), backgroundBonuses: split };
 	},
 	base({ b, value }, ability) {
@@ -158,7 +165,7 @@ const INSIDE: Record<string, (change: Change, f: FeatPick) => Build> = {
 function setFeat({ b, value, content: { lookup }, removed }: Change, [shown, ...extra]: FeatPick[], [where, at]: string[]): Build {
 	const [id, spellList] = value.split(':');
 	const from: Omit<FeatPick, 'featId'> =
-		where === 'background' || where === 'species' ? { from: where } : at === 'style' ? { from: 'fighting-style', classId: where } : { from: 'level', classId: where, classLevel: Number(at) };
+		where === 'background' || where === 'species' ? { from: where } : at.startsWith('style') ? { from: 'fighting-style', classId: where } : { from: 'level', classId: where, classLevel: Number(at) };
 	for (const f of extra) removed.push({ what: featChoice(f, lookup), why: 'there is room for one feat' });
 	const next = { ...b, feats: replace(b.feats, shown, value ? [{ featId: id, ...from, ...(spellList && { spellList }) }] : [], extra) };
 	const [had, has] = [givers(b, lookup), givers(next, lookup)];
@@ -189,6 +196,7 @@ function chosen<T>({ field, values }: Change, own: T[], idOf: (pick: T) => strin
 	return [...kept, ...fresh.map(make)];
 }
 
+const sameScores = (x: Scores, y: Scores) => ABILITIES.every((a) => x[a] === y[a]);
 /** Puts the new picks of one list back among all of them. */
 const merge = <T>(all: T[], own: T[], next: T[]) => [...all.filter((x) => !own.includes(x) || next.includes(x)), ...next.filter((x) => !own.includes(x))];
 /** Swaps one item for others, at the same spot or else at the end, and takes out the extra ones. */
@@ -231,9 +239,11 @@ function lostWithLevels(before: Build, after: Build, lookup: Lookup): Removed[] 
 		const name = className(c.classId);
 		const now = after.classes.find((x) => x.classId === c.classId);
 		const why = now ? `${name} is now level ${now.level}` : `the character is no longer a ${name}`;
-		const rolls = (before.hpMethod === 'rolled' ? (c.hpRolls ?? []) : []).slice(0, c.level).flatMap((roll, i) =>
-			roll && (n || i) && i >= (now?.level ?? 0) ? [{ what: `Hit point roll ${roll} for ${name} ${i + 1}`, why }] : [] // the character's first level has no roll
-		);
+		const rolls = (c.hpRolls ?? []).slice(0, c.level).flatMap((roll, i) => {
+			const first = !i && now === after.classes[0];
+			if (!roll || (!n && !i) || (i < (now?.level ?? 0) && !first)) return []; // the character's first level has no roll
+			return [{ what: `Hit point roll ${roll} for ${name} ${i + 1}`, why: now && first ? "it is now the character's first level, which gives the whole hit die" : why }];
+		});
 		return [...(!now && c.subclassId ? [{ what: lookup(c.subclassId)?.name ?? c.subclassId, why }] : []), ...rolls];
 	});
 }
@@ -264,7 +274,7 @@ function picksOf(b: Build, lookup: Lookup): Placed[] {
 			const nth = seats.get(seat) ?? 0;
 			seats.set(seat, nth + 1);
 			const most = species?.originFeats ?? 0;
-			const why = f.from === 'species' ? nth >= most && `${species?.name ?? b.speciesId} gives ${most ? `only ${most}` : 'no'} origin feat` : noRoom.has(`feats.${n}`) && lacks(f.classId, f.from === 'level' ? `has no level ${f.classLevel} feat` : 'has no Fighting Style');
+			const why = f.from === 'species' ? nth >= most && `${species?.name ?? b.speciesId} gives ${most ? `only ${most}` : 'no'} origin feat` : noRoom.has(`feats.${n}`) && lacks(f.classId, f.from === 'level' ? `has no level ${f.classLevel} feat` : nth ? 'has only one Fighting Style' : 'has no Fighting Style');
 			return { pick: f, place: `${seat}#${nth}`, what: featChoice(f, lookup), why };
 		}),
 		...b.options.map((o) => {
@@ -291,11 +301,4 @@ function without(b: Build, lost: Set<unknown>): Build {
 		expertise: b.expertise.filter((s) => !lost.has(`expertise.${s}`)),
 		spells: left(b.spells)
 	};
-}
-
-/** Everything that can have given this character a spell, in each way `grantedBy` can say it. */
-function givers(b: Build, lookup: Lookup): Set<string> {
-	const ids = [b.speciesId, b.lineageId, b.backgroundId, ...b.classes.map((c) => c.subclassId), ...b.feats.flatMap((f) => [f.featId, featId(f)])].filter((id) => id !== undefined);
-	const options = b.options.flatMap((o) => [o.name, lookup(optionKey(o.group, o.name))?.name ?? o.name]);
-	return new Set([...ids, ...ids.map((id) => lookup(id)?.name ?? id), ...options]);
 }
