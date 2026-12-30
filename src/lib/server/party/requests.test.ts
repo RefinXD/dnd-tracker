@@ -17,6 +17,7 @@ const { removeEntry } = await import('../library/store.ts');
 const { allow, disallow, reviewBuild } = await import('./core.ts');
 const { changeItem, setAcBonus } = await import('./equipment.ts');
 const { changeBuild, getCharacter, giveCharacter, listParty, setOwner, unclaimed, versionOf } = await import('./store.ts');
+const { dayOf, homeRequests, requestFor } = await import('./request-view.ts');
 const { acceptRequest, changeRequestBuild, discardRequest, openRequest, returnRequest, saveAsDm, saveRequest, sendRequest, takeBackRequest, waitingRequests } = await import('./requests.ts');
 migrate(db, { migrationsFolder: './drizzle' });
 
@@ -517,4 +518,87 @@ test('a draft can still be saved after a feat in the library lost its spells', (
 	setEntry('fey-touched', { featKind: 'general', raises: ['int', 'wis', 'cha'] });
 	save({ ...fey, skills: ['athletics', 'insight'] });
 	assert.equal(open()!.proposed.spells.at(-1)!.spellId, 'charm');
+});
+
+// ---- What the pages show
+
+const shown = (me: typeof sam, id = 'a') => requestFor(me, getCharacter(C, id)!, loadContent(C).lookup);
+const home = (me: typeof sam) => homeRequests(me, listParty(C), loadContent(C).lookup);
+
+test('nobody but its player and the DM learns that there is a request', () => {
+	send(broken);
+	for (const me of [kit, { ...kit, campaignId: 'other' }]) assert.deepEqual([shown(me), home(me)], [null, []]);
+	assert.ok(shown(sam) && shown(dm));
+	discard(dm);
+	assert.deepEqual([shown(sam), shown(dm), home(sam), home(dm)], [null, null, [], []]);
+});
+
+test('the DM sees what was sent, and only then', () => {
+	const version = save(level4, 'Quicker now.');
+	assert.deepEqual([shown(dm)!.changes, shown(dm)!.review, shown(dm)!.playerNote, home(dm)], [null, null, '', []], 'unfinished work stays with the player');
+	assert.deepEqual([shown(sam)!.state, shown(sam)!.playerNote], ['draft', 'Quicker now.']);
+	assert.ok(shown(sam)!.changes);
+
+	sendRequest(sam, 'a', version);
+	const r = shown(dm)!;
+	assert.deepEqual([r.state, r.title, r.level, r.owner, r.playerNote, r.version], ['submitted', 'level 3 → 4', 4, sam.id, 'Quicker now.', version]);
+	assert.ok(r.changes!.choices.some((c) => c.label === 'Classes' && c.after === 'Paladin 4'));
+	assert.ok(r.changes!.numbers.some((c) => c.label === 'Dexterity' && c.before === '9' && c.after === '11'));
+	assert.deepEqual([r.review!.canAccept, r.review!.problems.length, r.review!.toSettle.length], [true, 0, 1]);
+	assert.equal(shown(sam)!.review, null, 'the review is for the DM');
+
+	giveBack(dm, 'Why Dexterity?');
+	assert.deepEqual([shown(dm)!.state, shown(dm)!.changes, shown(dm)!.dmNote], ['returned', null, 'Why Dexterity?']);
+	assert.deepEqual([shown(sam)!.state, shown(sam)!.dmNote], ['returned', 'Why Dexterity?']);
+});
+
+test('a broken rule keeps a request from being accepted until it is allowed', () => {
+	send(broken);
+	const [problem] = shown(dm)!.review!.problems;
+	assert.equal(shown(dm)!.review!.canAccept, false);
+	changeRequestBuild(C, 'a', (b) => allow(b, problem, 'A gift.'));
+	const { review, version } = shown(dm)!;
+	assert.deepEqual([review!.canAccept, review!.allowed.map((i) => i.allowed)], [true, ['A gift.']]);
+	assert.equal(acceptRequest(dm, 'a', version).ok, true);
+});
+
+test('numbers go by what is worn now, and a change that is no level-up says so', () => {
+	save(respelled);
+	const { title, level, changes } = shown(sam)!;
+	assert.deepEqual([title, level], ['changes', null]);
+	assert.deepEqual(changes!.numbers, []);
+	entry({ id: 'chain', type: 'equipment', name: 'Chain Shirt', armor: { base: 13, dexCap: 2 } });
+	db.update(characters).set({ items: [{ id: 'i', entryId: 'chain', name: 'Chain Shirt', count: 1, inUse: true }] }).run();
+	save(level4);
+	assert.deepEqual(shown(sam)!.changes!.numbers.filter((c) => c.label === 'Armor class'), [{ label: 'Armor class', before: '12', after: '13' }]);
+});
+
+test('the home page lists what waits for the DM, and a player’s own requests', () => {
+	character('b', { name: 'Birch' });
+	save(broken);
+	assert.deepEqual(home(sam).map((r) => [r.id, r.name, r.title, r.state]), [['a', 'Test a', 'level 3 → 4', 'draft']]);
+	sendRequest(sam, 'a', open()!.version);
+	assert.deepEqual(home(dm).map((r) => [r.id, r.owner, r.state, r.problems, r.toSettle > 0]), [['a', sam.id, 'submitted', 1, true]]);
+	assert.deepEqual([home(sam)[0].problems, home(sam)[0].toSettle], [0, 0], 'the counts are for the DM');
+	assert.deepEqual(home(sam)[0].state, 'submitted');
+	giveBack(dm, 'No.');
+	assert.deepEqual([home(dm), home(sam)[0].state], [[], 'returned']);
+});
+
+test('an unfinished request of a removed player shows up for the DM, who can only discard it', () => {
+	save(level4, 'Secret plan');
+	removePlayer(C, sam.id);
+	assert.deepEqual(home(dm).map((r) => [r.id, r.owner, r.state]), [['a', null, 'draft']]);
+	const r = shown(dm)!;
+	assert.deepEqual([r.state, r.owner, r.playerNote, r.changes, r.review], ['draft', null, '', null, null]);
+	assert.equal(discardRequest(dm, 'a', r.version).ok, true);
+	assert.deepEqual(home(dm), []);
+});
+
+test('days read as people say them', () => {
+	const now = new Date(2026, 11, 30, 0, 30);
+	assert.equal(dayOf(new Date(2026, 11, 30, 0, 5), now), 'today');
+	assert.equal(dayOf(new Date(2026, 11, 29, 23, 50), now), 'yesterday');
+	assert.equal(dayOf(new Date(2026, 11, 28, 23, 50), now), 'on 28 December');
+	assert.equal(dayOf(new Date(2025, 11, 28), now), 'on 28 December 2025');
 });
