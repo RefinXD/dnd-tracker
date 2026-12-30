@@ -7,8 +7,9 @@ import { allow, disallow, readReason, reviewBuild } from '#lib/server/party/core
 import { buildChanges } from '#lib/builder/changes.ts';
 import { acLine, gearReminders, wear } from '#lib/rules/index.ts';
 import { changeItem, itemChangeFrom, itemChoices, setAcBonus } from '#lib/server/party/equipment.ts';
+import { changeRequestBuild, openRequest } from '#lib/server/party/requests.ts';
 import { openPoints } from '#lib/server/party/settle.ts';
-import { acceptDraft, canManage, canSee, changeBuild, getCharacter, members, returnDraft, saveAnswers, sendToPlayer, setOwner, submitDraft, takeBack, versionOf } from '#lib/server/party/store.ts';
+import { acceptDraft, canManage, canSee, changeBuild, getCharacter, members, OPEN_REQUEST, returnDraft, saveAnswers, sendToPlayer, setOwner, submitDraft, takeBack, versionOf } from '#lib/server/party/store.ts';
 import { formValues } from '#lib/server/library/core.ts';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -91,18 +92,21 @@ export const actions = {
 		const { me, character, draft, imported } = findAsDm(locals, params.id);
 		const form = await request.formData();
 		const reason = readReason(form.get('reason'));
-		const build = character.build ?? draft;
+		const open = openRequest(me.campaignId, params.id);
+		const build = open?.proposed ?? character.build ?? draft;
 		if (!reason) return fail(400, { problem: 'Write a short reason, at most 300 characters.' });
 		const r = build && reviewBuild(build, loadContent(me.campaignId).lookup, imported, character.items);
 		const issue = r && [...r.differences, ...r.problems].find((i) => i.code === form.get('code') && i.message === form.get('message'));
 		if (!issue) return fail(400, { problem: 'That has changed since the page loaded. Look at the list again.' });
-		changeBuild(me.campaignId, params.id, (b) => allow(b, issue, reason));
+		const saved = (open ? changeRequestBuild : changeBuild)(me.campaignId, params.id, (b) => allow(b, issue, reason));
+		if (!saved) return fail(400, { problem: OPEN_REQUEST });
 		return { done: 'Allowed.' };
 	},
 	disallow: async ({ locals, params, request }) => {
 		const { me } = findAsDm(locals, params.id);
 		const form = await request.formData();
-		changeBuild(me.campaignId, params.id, (b) => disallow(b, { code: String(form.get('code')), message: String(form.get('message')) }));
+		const change = openRequest(me.campaignId, params.id) ? changeRequestBuild : changeBuild;
+		if (!change(me.campaignId, params.id, (b) => disallow(b, { code: String(form.get('code')), message: String(form.get('message')) }))) return fail(400, { problem: OPEN_REQUEST });
 		return { done: 'No longer allowed.' };
 	},
 	accept: async ({ locals, params, request }) => {
@@ -119,6 +123,7 @@ export const actions = {
 	owner: async ({ locals, params, request }) => {
 		const { me } = findAsDm(locals, params.id);
 		const result = setOwner(me.campaignId, params.id, ownerFrom(await request.formData()));
+		if (result === 'open-request') return fail(400, { problem: OPEN_REQUEST });
 		if (result === 'draft') return fail(400, { problem: 'Send the draft to the player instead.' });
 		if (result === 'no-such-player') return fail(400, { problem: 'That player is no longer in the campaign. Pick someone else.' });
 		return { done: 'Player saved.' };
