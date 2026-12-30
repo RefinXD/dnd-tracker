@@ -1,9 +1,9 @@
 // The rules checker (2024 rules). Returns everything it finds: broken rules, and choices nobody has made yet
 // (`missing`). An empty list means the build is legal and complete.
-import { casterOf, entriesOf, finalScores, maxSpellLevel, proficiencyBonus, skillProficiencies, skillsExceptFeatSkill, totalLevel } from './calc.ts';
-import { ABILITIES, ABILITY_NAMES, ASI_FEAT, CLASSES, FIXED_OPTIONS, MAGIC_INITIATE, MAGIC_INITIATE_LISTS, PICK_GROUPS, POINT_BUY_COST, SKILLS, STANDARD_ARRAY, SUBCLASS_LEVEL, canMaster } from './data.ts';
+import { casterOf, entriesOf, finalScores, givers, maxSpellLevel, proficiencyBonus, raisedScores, skillProficiencies, totalLevel } from './calc.ts';
+import { ABILITIES, ABILITY_NAMES, ASI_FEAT, CLASSES, FIXED_OPTIONS, MAGIC_INITIATE, MAGIC_INITIATE_LISTS, PICK_GROUPS, POINT_BUY_COST, SKILLS, STANDARD_ARRAY, SUBCLASS_LEVEL, SUBCLASS_STYLES, canMaster } from './data.ts';
 import { optionKey } from './lookup.ts';
-import type { Ability, Build, ClassLevel, Entry, FeatPick, Issue, Lookup, Scores, SpellChoice } from './types.ts';
+import type { Ability, Allowed, Build, ClassLevel, Entry, FeatPick, Issue, Lookup, Scores, SpellChoice } from './types.ts';
 
 export interface CheckOptions {
 	multiclassing: boolean;
@@ -14,7 +14,10 @@ export const DEFAULT_OPTIONS: CheckOptions = { multiclassing: true };
 const sortedValues = (o: Partial<Scores>) => ABILITIES.map((a) => o[a] ?? 0).filter((v) => v).sort().join();
 const skillName = (s: string) => s.replace(/-/g, ' ').replace(/^\w/, (c) => c.toUpperCase());
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-const orList = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} or ${names.at(-1)}` : names.join(''));
+const listOf = (names: (string | number)[], word: 'and' | 'or') => (names.length > 1 ? `${names.slice(0, -1).join(', ')} ${word} ${names.at(-1)}` : names.join(''));
+const orList = (names: string[]) => listOf(names, 'or');
+/** "+2 Strength and +1 Dexterity" */
+const raiseList = (raise: Partial<Scores>) => listOf(ABILITIES.filter((a) => raise[a]).map((a) => `+${raise[a]} ${ABILITY_NAMES[a]}`), 'and');
 
 const meets = (scores: Scores, need: Partial<Scores>) => ABILITIES.every((a) => need[a] === undefined || scores[a] >= need[a]!);
 
@@ -24,6 +27,16 @@ const meetsMulticlass = (classId: string, scores: Scores) =>
 
 const describeNeed = (groups: Partial<Scores>[]) =>
 	groups.map((g) => ABILITIES.filter((a) => g[a] !== undefined).map((a) => `${ABILITY_NAMES[a]} ${g[a]}`).join(' or ')).join(' and ');
+
+/** Marks the issues the DM accepted. An allowance covers one issue that reads the same. Gives back the ones that cover none. */
+export function markAllowed(issues: Issue[], allowed: Allowed[] = []): Allowed[] {
+	const left = [...allowed];
+	for (const i of issues) {
+		const at = left.findIndex((x) => x.code === i.code && x.message === i.message);
+		if (at >= 0) i.allowed = left.splice(at, 1)[0].reason;
+	}
+	return left;
+}
 
 /** Broken rules that the DM hasn't allowed. Warnings and missing choices don't count. */
 export const problems = (issues: Issue[]) => issues.filter((i) => i.severity !== 'warning' && !i.missing && !i.allowed);
@@ -57,15 +70,22 @@ function assign(chosen: string[], slots: Slot[]): { slots: Slot[]; unplaced: str
 const slotsFor = (label: string, pick: { count: number; from?: string[] } | undefined, optional = false): Slot[] =>
 	Array.from({ length: pick?.count ?? 0 }, () => ({ label, from: pick!.from, optional }));
 
+/** Shares `chosen` out. A slot that none of the `others` can fill isn't open but `idle`: there is nothing to choose for it. */
+function share(chosen: string[], slots: Slot[], others: string[]) {
+	const now = assign(chosen, slots);
+	const idle = now.open.length ? assign([...chosen, ...others], slots).open : [];
+	return { ...now, open: now.open.filter((s) => !idle.includes(s)), idle, others };
+}
+
 /** "Choose 1 more skill for Wizard: Arcana, History or Insight." for each kind of slot still open. */
-function openMessages(open: Slot[], what: string, taken: Set<string>): string[] {
+function openMessages({ open, others }: ReturnType<typeof share>, what: string): string[] {
 	const groups = new Map<string, Slot[]>();
 	for (const s of open) {
 		const key = `${s.label}|${s.from?.join() ?? ''}`;
 		groups.set(key, [...(groups.get(key) ?? []), s]);
 	}
 	return [...groups.values()].map(([s, ...rest]) => {
-		const names = s.from?.filter((x) => !taken.has(x)).map(skillName);
+		const names = s.from?.filter((x) => others.includes(x)).map(skillName);
 		const list = names ? `: ${orList(names)}` : '';
 		return `Choose ${rest.length + 1} more ${what}${rest.length ? 's' : ''} for ${s.label}${list}.`;
 	});
@@ -77,17 +97,17 @@ export function methodProblems(base: Scores, method: Build['abilityMethod']): { 
 	let cost = 0;
 	if (method === 'point-buy') {
 		for (const a of ABILITIES) {
-			if (!(base[a] in POINT_BUY_COST)) found.push({ code: 'point-buy-range', message: `${ABILITY_NAMES[a]} must be 8 to 15 before bonuses.`, path: `baseScores.${a}` });
+			if (!(base[a] in POINT_BUY_COST)) found.push({ code: 'point-buy-range', message: `${ABILITY_NAMES[a]} must be 8 to 15 before bonuses, not ${base[a]}.`, path: `baseScores.${a}` });
 			else cost += POINT_BUY_COST[base[a]];
 		}
 		if (cost > 27) found.push({ code: 'point-buy-cost', message: `Point buy uses ${cost} points; the limit is 27.`, path: 'baseScores' });
 	}
 	if (method === 'standard-array') {
 		const got = ABILITIES.map((a) => base[a]).sort((x, y) => y - x);
-		if (got.join() !== STANDARD_ARRAY.join()) found.push({ code: 'standard-array', message: 'Scores must be 15, 14, 13, 12, 10 and 8, once each.', path: 'baseScores' });
+		if (got.join() !== STANDARD_ARRAY.join()) found.push({ code: 'standard-array', message: `Scores must be 15, 14, 13, 12, 10 and 8, once each, not ${listOf(got, 'and')}.`, path: 'baseScores' });
 	}
 	if (method === 'rolled') {
-		for (const a of ABILITIES) if (base[a] < 3 || base[a] > 18) found.push({ code: 'rolled-range', message: `${ABILITY_NAMES[a]} must be 3 to 18 before bonuses.`, path: `baseScores.${a}` });
+		for (const a of ABILITIES) if (base[a] < 3 || base[a] > 18) found.push({ code: 'rolled-range', message: `${ABILITY_NAMES[a]} must be 3 to 18 before bonuses, not ${base[a]}.`, path: `baseScores.${a}` });
 	}
 	return { found, cost };
 }
@@ -99,23 +119,34 @@ export function bonusSplits(among: Ability[] = ABILITIES): Partial<Scores>[] {
 	return [...pairs, ...threes];
 }
 
-/** The chosen skills shared out over every pick (`slots`): those that fit nowhere, and the picks still open (`spare`: may stay empty). */
+/** The chosen skills shared out over every pick (`slots`): those that fit nowhere, and the picks still open (`spare`: may stay empty, `idle`: nothing fits). */
 export function skillPicks(b: Build, lookup: Lookup) {
 	const entries = entriesOf(b, lookup);
 	const given = new Set(entries.flatMap((e) => e.effects?.skillProficiencies ?? []));
 	const slots = [
-		...b.classes.flatMap((c, i) => slotsFor(CLASSES[c.classId]?.name ?? c.classId, i ? CLASSES[c.classId]?.multiclassSkills : CLASSES[c.classId]?.skills)),
+		...b.classes.flatMap((c, i) => {
+			const rules = CLASSES[c.classId];
+			const later = rules?.laterSkills;
+			return [i ? rules?.multiclassSkills : rules?.skills, later && c.level >= later.level ? later : undefined].flatMap((picks) => slotsFor(rules?.name ?? c.classId, picks));
+		}),
 		...entries.flatMap((e) => slotsFor(e.name, e.skillChoice, e.skillChoice?.orTool))
 	];
-	return assign([...new Set(b.skills)].filter((s) => s in SKILLS && !given.has(s)), slots);
+	return share([...new Set(b.skills)].filter((s) => s in SKILLS && !given.has(s)), slots, Object.keys(SKILLS).filter((s) => !given.has(s) && !b.skills.includes(s)));
 }
 
-/** The same for expertise. */
+/** The same for expertise, which goes to skills the character is proficient in. */
 export const expertisePicks = (b: Build, lookup: Lookup) =>
-	assign([...new Set(b.expertise)], [
-		...b.classes.flatMap((c) => (CLASSES[c.classId]?.expertise ?? []).filter((x) => x.level <= c.level).flatMap((x) => slotsFor(CLASSES[c.classId].name, x))),
-		...entriesOf(b, lookup).flatMap((e) => slotsFor(e.name, e.expertiseChoice))
-	]);
+	share(
+		[...new Set(b.expertise)],
+		[
+			...b.classes.flatMap((c) => (CLASSES[c.classId]?.expertise ?? []).filter((x) => x.level <= c.level).flatMap((x) => slotsFor(CLASSES[c.classId].name, x))),
+			...entriesOf(b, lookup).flatMap((e) => slotsFor(e.name, e.expertiseChoice))
+		],
+		[...skillProficiencies(b, lookup)].filter((s) => s in SKILLS && !b.expertise.includes(s))
+	);
+
+/** How many Fighting Style feats a class gives at its level. */
+export const fightingStyles = ({ classId, level, subclassId }: ClassLevel) => [CLASSES[classId]?.fightingStyleLevel, SUBCLASS_STYLES[subclassId ?? '']].filter((at) => at && level >= at).length;
 
 /** Whether this spell is on a list the class can pick from now. How high it can cast is up to `maxSpellLevel`. */
 export function onSpellList(spell: Entry, c: ClassLevel, lookup: Lookup): boolean {
@@ -138,13 +169,14 @@ export const featSpells = ({ count, level, schools, ritual }: SpellChoice, b: Bu
 	fits: (s: Entry) => s.level === level && (!schools || schools.includes(s.school ?? '')) && (!ritual || !!s.ritual)
 });
 
-/** Scores that increases took too high: above 20, or 30 with an epic boon that raises them. */
+/** Scores that increases took too high. Only what an epic boon adds itself can go past 20, up to 30. */
 export function scoresOverCap(b: Build, lookup: Lookup): { ability: Ability; message: string }[] {
-	const scores = finalScores(b, lookup);
+	const scores = raisedScores(b, lookup);
+	const others = raisedScores({ ...b, feats: b.feats.filter((f) => lookup(f.featId)?.featKind !== 'epic-boon') }, lookup);
 	return ABILITIES.flatMap((a) => {
-		const boon = b.feats.some((f) => f.asi?.[a] && lookup(f.featId)?.featKind === 'epic-boon');
-		const cap = boon ? 30 : 20;
-		return scores[a] > cap ? [{ ability: a, message: `${ABILITY_NAMES[a]} is ${scores[a]}; increases cannot raise it above ${cap}.` }] : [];
+		const name = ABILITY_NAMES[a];
+		if (others[a] > 20) return [{ ability: a, message: scores[a] > others[a] ? `${name} is ${others[a]} without its epic boon; other increases cannot raise it above 20.` : `${name} is ${scores[a]}; increases cannot raise it above 20.` }];
+		return scores[a] > 30 ? [{ ability: a, message: `${name} is ${scores[a]}; nothing can raise it above 30.` }] : [];
 	});
 }
 
@@ -189,10 +221,7 @@ export function checkBuild(b: Build, lookup: Lookup, opts: CheckOptions = DEFAUL
 	checkOptions();
 	checkSpells();
 
-	for (const i of issues) {
-		const ok = b.allowed?.find((x) => x.code === i.code && x.message === i.message);
-		if (ok) i.allowed = ok.reason;
-	}
+	markAllowed(issues, b.allowed);
 	return issues;
 
 	function checkScores() {
@@ -207,7 +236,7 @@ export function checkBuild(b: Build, lookup: Lookup, opts: CheckOptions = DEFAUL
 		if (!tries.length || tries.some((t) => !t.found.length)) return;
 		const overCost = tries.filter((t) => t.found.every((i) => i.code === 'point-buy-cost')).map((t) => t.cost);
 		if (overCost.length) add('point-buy-cost', `Wherever the background's bonuses went, point buy uses at least ${Math.min(...overCost)} points; the limit is 27.`, 'baseScores');
-		else add(tries[0].found[0].code, `Wherever the background's bonuses went: ${tries[0].found[0].message}`, 'baseScores');
+		else add(tries[0].found[0].code, `The scores ${listOf(ABILITIES.map((a) => b.baseScores[a]), 'and')} can't come from ${{ 'point-buy': 'point buy', 'standard-array': 'the standard array', rolled: 'rolls', manual: 'these' }[b.abilityMethod]}, wherever the background's bonuses went.`, 'baseScores');
 	}
 
 	function checkOrigin() {
@@ -227,19 +256,22 @@ export function checkBuild(b: Build, lookup: Lookup, opts: CheckOptions = DEFAUL
 		if (b.bonusesIncluded) missing('background-bonuses', `Say which scores the bonuses from ${background.name} went to. The scores shown already include them.`, 'backgroundBonuses');
 		else if (!values) missing('background-bonuses', `Choose the ability bonuses from ${background.name}: +2 and +1, or +1 to three scores${names}.`, 'backgroundBonuses');
 		else if (!['1,2', '1,1,1'].includes(values) || (among && ABILITIES.some((a) => b.backgroundBonuses[a] && !among.includes(a))))
-			add('background-bonuses', `${background.name} gives +2 and +1, or +1 to three scores${names}.`, 'backgroundBonuses');
+			add('background-bonuses', `${background.name} gives +2 and +1, or +1 to three scores${names}, not ${raiseList(b.backgroundBonuses)}.`, 'backgroundBonuses');
 	}
 
 	function checkClasses() {
 		if (b.classes.length === 0) add('no-class', 'A character needs at least one class.', 'classes');
 		if (level > 20) add('level-cap', `Total level is ${level}; the maximum is 20.`, 'classes');
 		const ids = b.classes.map((c) => c.classId);
-		if (new Set(ids).size !== ids.length) add('duplicate-class', 'Each class may appear only once.', 'classes');
+		if (new Set(ids).size !== ids.length) add('duplicate-class', `Each class may appear only once: ${listOf([...new Set(ids.filter((id, n) => ids.indexOf(id) !== n))].map((id) => `${CLASSES[id]?.name ?? id} is listed ${ids.filter((x) => x === id).length} times`), 'and')}.`, 'classes');
 		if (b.classes.length > 1) {
-			if (!opts.multiclassing) add('multiclass-off', 'Multiclassing is turned off for this campaign.', 'classes');
+			if (!opts.multiclassing) add('multiclass-off', `Multiclassing is turned off for this campaign, so a character can't have ${listOf(ids.map((id) => CLASSES[id]?.name ?? id), 'and')}.`, 'classes');
 			// The prerequisites apply to the starting class and every class added.
 			for (const { classId } of b.classes)
-				if (!meetsMulticlass(classId, scores)) add('multiclass-prereq', `Multiclassing with ${CLASSES[classId].name} needs ${describeNeed(CLASSES[classId].multiclass)}.`, `classes.${classId}`);
+				if (!meetsMulticlass(classId, scores)) {
+					const groups = CLASSES[classId].multiclass;
+					add('multiclass-prereq', `Multiclassing with ${CLASSES[classId].name} needs ${describeNeed(groups)}, not ${listOf(ABILITIES.filter((a) => groups.some((g) => g[a])).map((a) => scores[a]), 'and')}.`, `classes.${classId}`);
+				}
 		}
 		for (const c of b.classes) {
 			const rules = CLASSES[c.classId];
@@ -248,9 +280,9 @@ export function checkBuild(b: Build, lookup: Lookup, opts: CheckOptions = DEFAUL
 				add('unknown-class', `Class "${c.classId}" is not supported.`, `classes.${c.classId}`);
 				continue;
 			}
-			if (c.level < 1) add('class-level', `${rules.name} level must be at least 1.`, `classes.${c.classId}`);
+			if (c.level < 1) add('class-level', `${rules.name} level must be at least 1, not ${c.level}.`, `classes.${c.classId}`);
 			if (c.level >= SUBCLASS_LEVEL && !c.subclassId) missing('subclass-missing', `Choose a ${rules.name} subclass.`, path);
-			if (c.level < SUBCLASS_LEVEL && c.subclassId) add('subclass-early', `${rules.name} cannot pick a subclass before level ${SUBCLASS_LEVEL}.`, path);
+			if (c.level < SUBCLASS_LEVEL && c.subclassId) add('subclass-early', `${rules.name} ${c.level} cannot have ${lookup(c.subclassId)?.name ?? c.subclassId}: a subclass comes at level ${SUBCLASS_LEVEL}.`, path);
 			if (c.subclassId) {
 				const s = lookup(c.subclassId);
 				if (s?.type !== 'subclass') add('unknown-subclass', `Subclass "${c.subclassId}" is not in the content library.`, path);
@@ -260,6 +292,8 @@ export function checkBuild(b: Build, lookup: Lookup, opts: CheckOptions = DEFAUL
 	}
 
 	function checkFeats() {
+		const nameOf = ({ featId, spellList }: FeatPick) => `${lookup(featId)?.name ?? featId}${spellList ? ` (${CLASSES[spellList]?.name ?? spellList})` : ''}`;
+		const count = (list: FeatPick[]) => `${list.length}: ${listOf(list.map(nameOf), 'and')}`;
 		const picks = (from: FeatPick['from'], classId?: string) => b.feats.filter((f) => f.from === from && (!classId || f.classId === classId));
 
 		if (background?.type === 'background') {
@@ -268,24 +302,24 @@ export function checkBuild(b: Build, lookup: Lookup, opts: CheckOptions = DEFAUL
 			const [first, ...rest] = picks('background');
 			if (!first) missing('origin-feat', given ? `Add the ${name} feat from ${background.name} and its choices.` : `Choose an origin feat for ${background.name}.`, 'feats.background');
 			else if (given && (first.featId !== given.id || (given.spellList && first.spellList && first.spellList !== given.spellList)))
-				add('background-feat', `${background.name} gives the ${name} feat${given.spellList ? ` with ${CLASSES[given.spellList].name} spells` : ''}.`, 'feats.background');
-			if (rest.length) add('feat-count', `${background.name} gives 1 origin feat, not ${rest.length + 1}.`, 'feats.background');
+				add('background-feat', `${background.name} gives the ${name} feat${given.spellList ? ` with ${CLASSES[given.spellList].name} spells` : ''}, not ${nameOf(first)}.`, 'feats.background');
+			if (rest.length) add('feat-count', `${background.name} gives 1 origin feat, not ${count([first, ...rest])}.`, 'feats.background');
 		}
 		if (species) {
 			const [want, got] = [species.originFeats ?? 0, picks('species').length];
 			if (got < want) missing('origin-feat', `Choose ${plural(want - got, 'origin feat')} for ${species.name}.`, 'feats.species');
-			if (got > want) add('feat-count', `${species.name} gives ${want ? plural(want, 'origin feat') : 'no feat'}, not ${got}.`, 'feats.species');
+			if (got > want) add('feat-count', `${species.name} gives ${want ? plural(want, 'origin feat') : 'no feat'}, not ${count(picks('species'))}.`, 'feats.species');
 		}
 		for (const c of b.classes) {
 			const rules = CLASSES[c.classId];
 			if (!rules) continue;
 			for (const at of rules.asiLevels.filter((l) => l <= c.level)) {
-				const made = picks('level', c.classId).filter((f) => f.classLevel === at).length;
-				if (!made) missing('asi-missing', `${rules.name} ${at}: choose a feat or an ability score increase.`, `feats.${c.classId}.${at}`);
-				if (made > 1) add('asi-duplicate', `${rules.name} ${at}: only one choice is allowed.`, `feats.${c.classId}.${at}`);
+				const made = picks('level', c.classId).filter((f) => f.classLevel === at);
+				if (!made.length) missing('asi-missing', `${rules.name} ${at}: choose a feat or an ability score increase.`, `feats.${c.classId}.${at}`);
+				if (made.length > 1) add('asi-duplicate', `${rules.name} ${at}: only one choice is allowed, not ${count(made)}.`, `feats.${c.classId}.${at}`);
 			}
-			const style = !!rules.fightingStyleLevel && c.level >= rules.fightingStyleLevel;
-			if (style && !picks('fighting-style', c.classId).length) missing('fighting-style', `Choose a Fighting Style feat for ${rules.name}.`, `feats.${c.classId}.fighting-style`);
+			const styles = fightingStyles(c) - picks('fighting-style', c.classId).length;
+			if (styles > 0) missing('fighting-style', `Choose ${plural(styles, 'Fighting Style feat')} for ${rules.name}.`, `feats.${c.classId}.fighting-style`);
 		}
 
 		const taken = new Set<string>();
@@ -294,14 +328,10 @@ export function checkBuild(b: Build, lookup: Lookup, opts: CheckOptions = DEFAUL
 			const cl = b.classes.find((c) => c.classId === f.classId);
 			const rules = cl && CLASSES[cl.classId];
 			const className = CLASSES[f.classId ?? '']?.name ?? 'This character';
-			if (f.from === 'level' && (!rules || !rules.asiLevels.includes(f.classLevel ?? 0) || f.classLevel! > cl!.level)) {
-				add('choice-level', `${className} gets no feat at level ${f.classLevel ?? '?'}.`, at);
-				continue;
-			}
-			if (f.from === 'fighting-style' && (!rules?.fightingStyleLevel || cl!.level < rules.fightingStyleLevel || picks('fighting-style', f.classId)[0] !== f)) {
-				add('fighting-style', `${className} has no Fighting Style to spend on this feat.`, at);
-				continue;
-			}
+			if (f.from === 'level' && (!rules || !rules.asiLevels.includes(f.classLevel ?? 0) || f.classLevel! > cl!.level))
+				add('choice-level', `${className} gets no feat at level ${f.classLevel ?? '?'}, so there is no place for ${nameOf(f)}.`, at);
+			const noStyle = f.from === 'fighting-style' && picks('fighting-style', f.classId).indexOf(f) >= (cl ? fightingStyles(cl) : 0);
+			if (noStyle) add('fighting-style', `${className} has no Fighting Style to spend on ${nameOf(f)}.`, at);
 			const feat = lookup(f.featId);
 			if (feat?.type !== 'feat') {
 				add('unknown-feat', `Feat "${f.featId}" is not in the content library.`, at);
@@ -313,8 +343,8 @@ export function checkBuild(b: Build, lookup: Lookup, opts: CheckOptions = DEFAUL
 			taken.add(feat.id);
 			checkRaise(feat, f, at);
 			checkFeatChoices(feat, f, at);
-			const without = finalScores({ ...b, feats: b.feats.filter((x) => x !== f) }, lookup); // its own raise comes too late to meet what it needs
-			for (const p of featPrereqProblems(feat, b, without, lookup)) add(p.warning ? 'feat-prereq-confirm' : 'feat-prereq', `${feat.name}: ${p.message}`, at, p.warning ? 'warning' : 'error');
+			const then = momentOf({ ...b, feats: b.feats.filter((x) => x !== f) }, f, lookup); // its own raise comes too late to meet what it needs
+			for (const p of featPrereqProblems(feat, b, then, lookup)) if (!(p.style && noStyle)) add(p.warning ? 'feat-prereq-confirm' : 'feat-prereq', `${feat.name}: ${p.message}`, at, p.warning ? 'warning' : 'error');
 		}
 		checkMagicInitiate();
 
@@ -327,17 +357,17 @@ export function checkBuild(b: Build, lookup: Lookup, opts: CheckOptions = DEFAUL
 		const values = sortedValues(asi);
 		if (feat.id === ASI_FEAT) {
 			if (!values) missing('feat-asi', `${feat.name}: choose +2 to one score or +1 to two.`, at);
-			else if (!['2', '1,1'].includes(values)) add('asi-shape', 'An ability score increase is +2 to one score or +1 to two.', at);
+			else if (!['2', '1,1'].includes(values)) add('asi-shape', `An ability score increase is +2 to one score or +1 to two, not ${raiseList(asi)}.`, at);
 			return;
 		}
 		if (!raisesOf(feat)) {
-			if (values) add('half-feat', sortedValues(feat.effects?.abilities ?? {}) ? `${feat.name} raises a fixed score, so there is none to choose.` : `${feat.name} doesn't raise ability scores.`, at);
+			if (values) add('half-feat', sortedValues(feat.effects?.abilities ?? {}) ? `${feat.name} raises a fixed score, not ${raiseList(asi)}.` : `${feat.name} doesn't raise ability scores, so not ${raiseList(asi)}.`, at);
 			return;
 		}
 		const names = feat.raises && orList(feat.raises.map((a) => ABILITY_NAMES[a]));
 		if (!values) {
 			if (feat.raises || feat.featKind) missing('feat-asi', `${feat.name}: choose +1 to ${names ?? 'one score'}.`, at);
-		} else if (values !== '1') add('half-feat', `${feat.name} can add at most +1 to one score.`, at);
+		} else if (values !== '1') add('half-feat', `${feat.name} can add at most +1 to one score, not ${raiseList(asi)}.`, at);
 		else if (!feat.raises) {
 			if (feat.featKind === 'general') add('feat-raises-unknown', `${feat.name}: the library doesn't say which scores it can raise (DM to confirm).`, at, 'warning');
 		} else {
@@ -349,7 +379,7 @@ export function checkBuild(b: Build, lookup: Lookup, opts: CheckOptions = DEFAUL
 	/** A feat's own choices. Magic Initiate's spells and picks that go in `skills` and `expertise` are checked with those. */
 	function checkFeatChoices(feat: Entry, f: FeatPick, at: Place) {
 		const skills = feat.skillOrExpertise ?? [];
-		if (f.skill && !skills.includes(f.skill)) add('feat-skill', skills.length ? `${feat.name} gives ${orList(skills.map(skillName))}, not ${skillName(f.skill)}.` : `${feat.name} has no skill to choose.`, at);
+		if (f.skill && !skills.includes(f.skill)) add('feat-skill', skills.length ? `${feat.name} gives ${orList(skills.map(skillName))}, not ${skillName(f.skill)}.` : `${feat.name} has no skill to choose, so not ${skillName(f.skill)}.`, at);
 		if (!f.skill && skills.length) missing('feat-skill', `${feat.name}: choose ${orList(skills.map(skillName))}.`, at);
 
 		if (feat.spellChoice) {
@@ -363,7 +393,7 @@ export function checkBuild(b: Build, lookup: Lookup, opts: CheckOptions = DEFAUL
 			if (own.length > want) add('feat-spells', `${feat.name} gives ${plural(want, what)}, not ${own.length}.`, at);
 		}
 
-		if (f.mastery && !feat.weaponMastery) add('feat-mastery', `${feat.name} has no weapon mastery to choose.`, at);
+		if (f.mastery && !feat.weaponMastery) add('feat-mastery', `${feat.name} has no weapon mastery to choose, so not ${f.mastery}.`, at);
 		else if (f.mastery && !lookup(optionKey('weapon-mastery', f.mastery))) unknownOption(feat.name, 'weapon-mastery', f.mastery, at);
 		if (!f.mastery && feat.weaponMastery) missing('feat-mastery', `${feat.name}: choose 1 weapon mastery.`, at);
 		if (!f.detail && feat.asks) missing('feat-detail', `${feat.name}: fill in "${feat.asks}".`, at);
@@ -393,7 +423,7 @@ export function checkBuild(b: Build, lookup: Lookup, opts: CheckOptions = DEFAUL
 			const [cantrips, firsts] = [0, 1].map((l) => spells.filter((s) => s?.level === l).length);
 			const need = [cantrips < 2 && plural(2 - cantrips, 'more cantrip'), firsts < 1 && '1 level 1 spell'].filter(Boolean);
 			if (need.length) missing('feat-spells', `Magic Initiate (${name}): choose ${need.join(' and ')}.`, at);
-			if (cantrips > 2 || firsts > 1) add('feat-spells', `Magic Initiate (${name}) gives 2 cantrips and 1 level 1 spell.`, at);
+			if (cantrips > 2 || firsts > 1) add('feat-spells', `Magic Initiate (${name}) gives 2 cantrips and 1 level 1 spell, not ${plural(cantrips, 'cantrip')} and ${plural(firsts, 'level 1 spell')}.`, at);
 		}
 	}
 
@@ -402,12 +432,12 @@ export function checkBuild(b: Build, lookup: Lookup, opts: CheckOptions = DEFAUL
 		const known = skillProficiencies(b, lookup);
 		const skills = skillPicks(b, lookup);
 		for (const s of skills.unplaced) add('skill-source', `${skillName(s)}: no class, background or feature has a pick left that allows it.`, `skills.${s}`);
-		for (const m of openMessages(skills.open, 'skill', skillsExceptFeatSkill(b, lookup))) missing('skill-missing', m, 'skills');
+		for (const m of openMessages(skills, 'skill')) missing('skill-missing', m, 'skills');
 
 		for (const s of b.expertise) if (!known.has(s)) add('expertise-without-proficiency', `Expertise in ${skillName(s)} needs proficiency in it first.`, `expertise.${s}`);
 		const expert = expertisePicks(b, lookup);
 		for (const s of expert.unplaced) add('expertise-source', `Expertise in ${skillName(s)}: no class feature has a pick left that allows it.`, `expertise.${s}`);
-		for (const m of openMessages(expert.open, 'expertise skill', new Set(b.expertise))) missing('expertise-missing', m, 'expertise');
+		for (const m of openMessages(expert, 'expertise skill')) missing('expertise-missing', m, 'expertise');
 	}
 
 	function checkOptions() {
@@ -437,8 +467,9 @@ export function checkBuild(b: Build, lookup: Lookup, opts: CheckOptions = DEFAUL
 		const picked = found.map((x) => x.entry);
 		for (const { entry: o, at } of found.filter((x, i) => picked.indexOf(x.entry) === i)) {
 			if (o.weapon && !canMaster(classId, o.weapon)) add('option-weapon', `${className} can't master the ${o.name}.`, at);
-			for (const { code, need } of optionNeeds(o, classId, classLevel, picked, lookup)) add(code, `${o.name} needs ${need}.`, at);
-			if (!o.repeatable && picked.filter((e) => e === o).length > 1) add('option-repeat', `${className}: ${o.name} is picked more than once.`, at);
+			for (const { code, need } of optionNeeds(o, classId, classLevel, picked, lookup)) add(code, `${o.name} needs ${need}${code === 'option-level' ? `, not ${classLevel}` : ''}.`, at);
+			const times = picked.filter((e) => e === o).length;
+			if (!o.repeatable && times > 1) add('option-repeat', `${className}: ${o.name} is picked ${times} times.`, at);
 			if (o.reminder) add('option-confirm', `${o.name}: ${o.reminder}`, at, 'warning');
 		}
 	}
@@ -449,6 +480,7 @@ export function checkBuild(b: Build, lookup: Lookup, opts: CheckOptions = DEFAUL
 
 	function checkSpells() {
 		const seen = new Set<string>();
+		const from = givers(b, lookup);
 		for (const [n, p] of b.spells.entries()) {
 			const at = { path: `spells.${p.spellId}`, pick: `spells.${n}` };
 			const spell = lookup(p.spellId);
@@ -459,7 +491,14 @@ export function checkBuild(b: Build, lookup: Lookup, opts: CheckOptions = DEFAUL
 			const key = `${p.classId ?? ''}/${p.grantedBy ?? ''}/${p.spellId}`;
 			if (seen.has(key)) add('spell-repeat', `${spell.name} is listed twice for ${p.classId ? CLASSES[p.classId]?.name : p.grantedBy}.`, at);
 			seen.add(key);
-			if (!p.classId) continue; // from a feat or feature, which has its own rules
+			if (!p.classId) {
+				// A name that isn't an entry's id, such as 'Pact of the Tome', can't be checked.
+				const [id, list] = p.grantedBy?.split(':') ?? [];
+				const giver = id && !from.has(p.grantedBy!) ? lookup(id) : undefined;
+				if (giver?.id === MAGIC_INITIATE && !list) add('spell-source', `${spell.name} comes from Magic Initiate, but not from one of its spell lists.`, at);
+				else if (giver) add('spell-source', `${spell.name} comes from ${giver.name}${list ? ` (${CLASSES[list]?.name ?? list})` : ''}, which this character doesn't have.`, at);
+				continue;
+			}
 			const cl = b.classes.find((c) => c.classId === p.classId);
 			const name = CLASSES[p.classId]?.name ?? p.classId;
 			if (!cl) {
@@ -469,7 +508,7 @@ export function checkBuild(b: Build, lookup: Lookup, opts: CheckOptions = DEFAUL
 			if (!onSpellList(spell, cl, lookup)) add('spell-list', `${spell.name} is not on the ${name} spell list.`, at);
 			const kind = casterOf(cl.classId, cl.subclassId, lookup).kind;
 			const max = maxSpellLevel(kind, cl.level);
-			if (kind === 'none') add('not-a-caster', `${name} at level ${cl.level} cannot cast spells.`, at);
+			if (kind === 'none') add('not-a-caster', `${name} at level ${cl.level} cannot cast spells, such as ${spell.name}.`, at);
 			else if ((spell.level ?? 0) > max) add('spell-level', `${spell.name} is level ${spell.level}; ${name} ${cl.level} can cast up to level ${max}.`, at);
 		}
 
@@ -494,15 +533,32 @@ export function checkBuild(b: Build, lookup: Lookup, opts: CheckOptions = DEFAUL
 	}
 }
 
-export function featPrereqProblems(feat: Entry, b: Build, scores: Scores, lookup: Lookup): { message: string; warning?: boolean }[] {
+export interface Moment {
+	scores: Scores;
+	level: number; // of the character, at most
+}
+
+/** What a feat in this place can count on. For a level feat, later levels of its own class and their raises are left out. The order of the classes isn't known. */
+export function momentOf(b: Build, { from, classId, classLevel }: Pick<FeatPick, 'from' | 'classId' | 'classLevel'>, lookup: Lookup): Moment {
+	const at = from === 'level' ? (classLevel ?? 20) : 20;
+	const later = Math.max(0, (b.classes.find((c) => c.classId === classId)?.level ?? 0) - at);
+	const feats = b.feats.filter((x) => !(x.from === 'level' && x.classId === classId && (x.classLevel ?? 0) > at));
+	return { scores: raisedScores({ ...b, feats }, lookup), level: totalLevel(b) - later };
+}
+
+/** What the character lacks for a feat. `style`: the Fighting Style feature, which a place for one already asks for. */
+export function featPrereqProblems(feat: Entry, b: Build, { scores, level }: Moment, lookup: Lookup): { message: string; warning?: boolean; style?: boolean }[] {
+	const out: { message: string; warning?: boolean; style?: boolean }[] = [];
+	if (feat.featKind === 'fighting-style' && !b.classes.some(fightingStyles)) out.push({ message: 'needs the Fighting Style feature', style: true });
 	const p = feat.prereq;
-	if (!p) return [];
-	const out: { message: string; warning?: boolean }[] = [];
-	if (p.abilities && !meets(scores, p.abilities))
-		out.push({ message: `needs ${ABILITIES.filter((a) => p.abilities![a]).map((a) => `${ABILITY_NAMES[a]} ${p.abilities![a]}`).join(' and ')}` });
-	if (p.anyAbility && !ABILITIES.some((a) => p.anyAbility![a] !== undefined && scores[a] >= p.anyAbility![a]!))
-		out.push({ message: `needs ${ABILITIES.filter((a) => p.anyAbility![a]).map((a) => `${ABILITY_NAMES[a]} ${p.anyAbility![a]}`).join(' or ')}` });
-	if (p.minLevel && totalLevel(b) < p.minLevel) out.push({ message: `needs character level ${p.minLevel}` });
+	if (!p) return out;
+	const needs = (need: Partial<Scores>, word: 'and' | 'or') => {
+		const asked = ABILITIES.filter((a) => need[a]);
+		return `needs ${asked.map((a) => `${ABILITY_NAMES[a]} ${need[a]}`).join(` ${word} `)}, not ${listOf(asked.map((a) => scores[a]), 'and')}`;
+	};
+	if (p.abilities && !meets(scores, p.abilities)) out.push({ message: needs(p.abilities, 'and') });
+	if (p.anyAbility && !ABILITIES.some((a) => p.anyAbility![a] !== undefined && scores[a] >= p.anyAbility![a]!)) out.push({ message: needs(p.anyAbility, 'or') });
+	if (p.minLevel && level < p.minLevel) out.push({ message: `needs character level ${p.minLevel}, not ${level}` });
 	if (p.spellcasting && !b.classes.some((c) => casterOf(c.classId, c.subclassId, lookup).kind !== 'none')) out.push({ message: 'needs the ability to cast at least one spell' });
 	if (p.proficiency) out.push({ message: `needs ${p.proficiency} proficiency (DM to confirm)`, warning: true });
 	return out;

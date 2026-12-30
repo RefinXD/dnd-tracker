@@ -1,6 +1,6 @@
 // Database side of characters and imported drafts. What a review looks for is in ./core.ts.
 import { createHash } from 'node:crypto';
-import { and, asc, desc, eq, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, ne, sql } from 'drizzle-orm';
 import { db, schema } from '../db/index.ts';
 import { loadContent } from '../content.ts';
 import type { Build } from '../../rules/types.ts';
@@ -59,17 +59,25 @@ export const canSee = (me: Pick<Me, 'id' | 'role'>, c: Listed) => !c.draft || me
 /** Who changes what an accepted character carries: its player and the DM. */
 export const canManage = (me: Pick<Me, 'id' | 'role'>, c: Listed) => !!c.character.build && !c.draft && (me.role === 'dm' || c.character.ownerId === me.id);
 
-/** Identifies a build, so that what the DM accepts is what they looked at. */
-export const versionOf = (b: Build) => createHash('sha256').update(JSON.stringify(b)).digest('hex').slice(0, 16);
+/** Identifies a build, or a request with its note, so that what the DM accepts is what they looked at. */
+export const versionOf = (b: Build, note?: string) => createHash('sha256').update(JSON.stringify(note === undefined ? b : [b, note])).digest('hex').slice(0, 16);
 
 const theImport = (id: string) => and(eq(changeRequests.characterId, id), eq(changeRequests.kind, 'import'));
 
-/** Changes the build on the character's page: the draft before it's accepted, the approved build after. */
+/** Requests to change an accepted character that aren't approved yet, see ./requests.ts. An imported draft isn't one. */
+export const openRequests = and(inArray(changeRequests.kind, ['level-up', 'fix']), ne(changeRequests.state, 'approved'));
+export const OPEN_REQUEST = 'Finish or discard the open request first.';
+const hasOpenRequest = (id: string) => !!db.select({ id: changeRequests.id }).from(changeRequests).where(and(eq(changeRequests.characterId, id), openRequests)).get();
+
+/**
+ * Changes the build on the character's page: the draft before it's accepted, the approved build after. An open request
+ * keeps the approved build as it is, since accepting it would undo the change.
+ */
 export function changeBuild(campaignId: string, id: string, change: (b: Build) => Build): boolean {
 	return db.transaction((tx) => {
 		const c = getCharacter(campaignId, id);
 		if (c?.draft) return tx.update(changeRequests).set({ proposed: change(c.draft) }).where(theImport(id)).run().changes === 1;
-		if (!c?.character.build) return false;
+		if (!c?.character.build || hasOpenRequest(id)) return false;
 		return tx.update(characters).set({ build: change(c.character.build), updatedAt: new Date() }).where(eq(characters.id, id)).run().changes === 1;
 	});
 }
@@ -151,20 +159,27 @@ export function acceptDraft(campaignId: string, id: string, ownerId: string | nu
 
 const isMember = (campaignId: string, userId: string | null) => userId === null || !!db.select({ id: users.id }).from(users).where(and(eq(users.id, userId), eq(users.campaignId, campaignId))).get();
 
-/** Sets who plays an accepted character. A draft changes hands with sendToPlayer and takeBack instead. */
-export function setOwner(campaignId: string, id: string, ownerId: string | null): 'saved' | 'draft' | 'no-such-player' {
-	if (!isMember(campaignId, ownerId)) return 'no-such-player';
-	if (getCharacter(campaignId, id)?.draft) return 'draft';
-	db.update(characters).set({ ownerId }).where(and(eq(characters.campaignId, campaignId), eq(characters.id, id))).run();
-	return 'saved';
+/**
+ * Sets who plays an accepted character. A draft changes hands with sendToPlayer and takeBack instead. An open request
+ * belongs to the player who made it, so nobody else gets the character while there is one.
+ */
+export function setOwner(campaignId: string, id: string, ownerId: string | null): 'saved' | 'draft' | 'open-request' | 'no-such-player' {
+	return db.transaction((tx) => {
+		if (!isMember(campaignId, ownerId)) return 'no-such-player';
+		const c = getCharacter(campaignId, id);
+		if (c?.draft) return 'draft';
+		if (c && hasOpenRequest(id)) return 'open-request';
+		tx.update(characters).set({ ownerId }).where(and(eq(characters.campaignId, campaignId), eq(characters.id, id))).run();
+		return 'saved';
+	});
 }
 
 // ---- Characters nobody plays, and players without one ----
 
-/** Characters that can be given to someone: drafts the DM has, and accepted ones without a player. */
+/** Characters that can be given to someone: drafts the DM has, and accepted ones without a player or an open request. */
 export const unclaimed = (campaignId: string) =>
 	listParty(campaignId)
-		.filter(({ character: c, draft }) => !c.ownerId && !c.isSample && (c.build || draft))
+		.filter(({ character: c, draft }) => !c.ownerId && !c.isSample && (c.build || draft) && !hasOpenRequest(c.id))
 		.map(({ character: c }) => ({ id: c.id, name: c.name }));
 
 /** Gives an unclaimed character to a player: a draft to fill in, or an accepted one to play. */

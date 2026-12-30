@@ -130,10 +130,12 @@ export const characters = sqliteTable('characters', {
 export const changeRequests = sqliteTable('change_requests', {
 	id: text('id').primaryKey(),
 	characterId: text('character_id').notNull().references(() => characters.id, { onDelete: 'cascade' }),
-	kind: text('kind', { enum: ['creation', 'level-up', 'fix', 'import'] }).notNull(),
+	kind: text('kind', { enum: ['creation', 'level-up', 'fix', 'import', 'swap'] }).notNull(),
+	base: text('base', { mode: 'json' }).$type<Build>(), // the approved build it started from; null when kind is 'import'
 	proposed: text('proposed', { mode: 'json' }).$type<Build>().notNull(),
 	state: text('state', { enum: ['draft', 'submitted', 'approved', 'returned'] }).notNull().default('draft'),
 	imported: text('imported', { mode: 'json' }).$type<Imported>(), // set when kind is 'import'
+	playerNote: text('player_note'), // for an import it's in `imported`
 	dmNote: text('dm_note'),
 	submittedAt: integer('submitted_at', { mode: 'timestamp' }),
 	decidedAt: integer('decided_at', { mode: 'timestamp' }),

@@ -339,7 +339,7 @@ Field names, used by PRs 5, 8 and 9:
 | Field | Names |
 | --- | --- |
 | Classes | `level.<class>`, `subclass.<class>`, `hpMethod`, `hp.<class>.<level>` |
-| Feats | `feat.background`, `feat.species.<n>`, `feat.<class>.<level>`, `feat.<class>.style`, and on each: `.raise`, `.skill`, `.mastery`, `.spells`, `.detail` |
+| Feats | `feat.background`, `feat.species.<n>`, `feat.<class>.<level>`, `feat.<class>.style`, `feat.<class>.style2` (a Champion's second), and on each: `.raise`, `.skill`, `.mastery`, `.spells`, `.detail` |
 | Magic Initiate | `mi.<list>.cantrips`, `mi.<list>.spell` |
 | Spells | `cantrips.<class>`, `prepared.<class>`, `book.<class>`, `granted` (spells from other features, which can only be removed) |
 | Skills and options | `skills`, `expertise`, `options.<class>.<group>` |
@@ -367,9 +367,10 @@ test('no issue gets lost', () => {
   One case each:
   - A picked option that breaks a rule stays in `options` with `blocked` set to the reason. An option the player can't take yet is offered last, with `blocked`, such as "needs Strength 13".
   - A spell the character has from somewhere else has " (you already have it)" after its name. One that was picked before it became always prepared stays picked and counted, with that mark, until the player changes it. (**Review focus 5**)
-  - `feat.<class>.<level>` offers general feats, and epic boons from class level 19. It leaves out feats already taken, unless `repeatable`.
-  - The `.raise` options are `wis:1` for a feat with `raises`, and all +2 and +1/+1 pairs for Ability Score Improvement. A feat with a fixed increase has no `.raise`.
-  - `unsplitDruid` (`bonusesIncluded`) has a `split` field and no `base.*` fields. Its `split` offers only splits that fit the method.
+  - `feat.<class>.<level>` offers every feat the character qualifies for: general feats, then origin feats, Fighting Style feats when a class has that feature, and epic boons from character level 19. The ones that aren't general say so: "Tough (origin feat)". Magic Initiate is there once for each list. It leaves out feats already taken, unless `repeatable`.
+  - A feat counts what the character had when it was taken: not the later levels and raises of its own class. Raises from other classes count, since the app doesn't know the order.
+  - The `.raise` options are `wis:1` for a feat with `raises`, and all +2 and +1/+1 pairs for Ability Score Improvement. A feat with a fixed increase has no `.raise`. Only an epic boon's own +1 goes past 20.
+  - `unsplitDruid` (`bonusesIncluded`) has a `split` field and no `base.*` fields. Its `split` offers only splits that fit the method, and another background is `blocked` until the split is settled.
   - Method `manual` is offered only if the build has it. An armor value that isn't in the library stays as "Something else: 17".
   - Eldritch Knight spells have no count: `count` is 99 and the help says "The app doesn't know how many this subclass gets."
 - [ ] **Live.** A script adds a level to each of the seven on a copy and prints section names, field names and counts. Compare with the 2024 class tables by hand: one feat each, and the right number of new cantrips, prepared spells and masteries.
@@ -392,7 +393,7 @@ test('no issue gets lost', () => {
 ```ts
 interface Removed { what: string; why: string }
 interface Edited { build: Build; removed: Removed[] }
-setField(b: Build, name: string, values: string[], content: Content): Edited; // an unknown name changes nothing
+setField(b: Build, name: string, values: string[], content: Content, base?: Build): Edited; // an unknown name changes nothing; base: the build the player started from
 addLevel(b: Build, classId: string): Build;                                   // adds the class if it's new
 removeClass(b: Build, classId: string, content: Content): Edited;
 ```
@@ -403,7 +404,8 @@ removeClass(b: Build, classId: string, content: Content): Edited;
   - Removing a class removes its feats, spells, options and subclass, with one line for each pick.
   - Lowering a level from 4 to 3 removes the level 4 feat with its spells and the hit point roll. It keeps the extra prepared spell, which the checker then reports: its place is only over the count.
   - Changing a feat drops the old feat's raise, skill, mastery, detail and spells without a message, since the player replaced it.
-  - Setting `split` on `unsplitDruid` keeps the final scores and clears `bonusesIncluded`.
+  - Setting `split` on `unsplitDruid` keeps the final scores and clears `bonusesIncluded`. After that, another background and its split keep the starting scores and change the final ones.
+  - A roll that no longer counts has a line too: of a level that went, also while the method is the average, and of level 1 of a class that is now the first.
   - **Review focus 1:** `unsplitDruid` at level 4 with `feat.druid.4` set to War Caster and `.raise` to `wis:1` has final Wisdom 18 (17 + 1). It is still 18 after setting `split`.
   - For every field of every fixture, setting it to its current value gives an equal build and no `removed`.
   - The input build is never changed.
@@ -414,9 +416,10 @@ removeClass(b: Build, classId: string, content: Content): Edited;
 
 **Produces:**
 ```ts
-readBuild(input: unknown, keep: Build, content: Content): { ok: true; build: Build } | { ok: false; problem: string };
+readBuild(input: unknown, keep: Build, content: Content, draft?: Build): { ok: true; build: Build } | { ok: false; problem: string };
 ```
-`keep` is the stored build that `allowed`, `bonuses` and `name` come from. A stored `armor`, `shield` or `acOverride` comes from it too. Nothing reads those any more, but without them a build with no changes would look changed.
+`keep` is the stored build that `allowed`, `bonuses` and `name` come from. A stored `armor`, `shield` or `acOverride` comes from it too. Nothing reads those any more, but without them a build with no changes would look changed. `draft` is
+what the player saved before: what it has stays readable when the library loses it.
 
 - [ ] **Unit.** Every fixture survives a round trip through `JSON.parse(JSON.stringify(b))`. Input with its own `allowed`, `bonuses`, `name`, `armor`, `shield` or `acOverride` gives `keep`'s values. Unknown properties are dropped. Refused with "This character couldn't be read. Reload the page.":
   - not an object, or `version` isn't 2;
@@ -425,7 +428,11 @@ readBuild(input: unknown, keep: Build, content: Content): { ok: true; build: Bui
   - a level outside 1 to 20, more than 12 classes, more than 400 spells, or more than 60 of anything else;
   - a score outside 1 to 30, a raise outside 0 to 2, or a hit point roll outside the class's hit die;
   - text over 100 characters;
-  - `bonusesIncluded` or the method `manual`, when `keep` doesn't have it.
+  - `bonusesIncluded` or the method `manual`, when `keep` doesn't have it;
+  - `bonusesIncluded` with another background, or without it and without a complete split, when `keep` has it;
+  - a spell whose giver isn't in the build, unless `keep` had already lost it, and any new spell from Magic Initiate without a list.
+
+  Class spells come out `prepared`, except a wizard's: nobody would see that change.
 - [ ] **Live.** A script takes each of the seven on a copy to level 4 through `addLevel` and `setField` only, picking the first legal option each time. None ends with a broken rule or an open choice that it didn't have at level 3, and every one survives `readBuild`.
 - [ ] **Perf.** `setField` and everything from PR 4 after it, for one character: slowest 5% under 16 ms.
 
@@ -546,27 +553,31 @@ itemChoices(campaignId: string, q: string): { id: string; name: string; type: st
 **Produces:**
 ```ts
 // schema.ts, change_requests: base (JSON Build, nullable), playerNote (text, nullable); kind also 'swap'
-interface OpenRequest { id: string; characterId: string; kind: 'level-up' | 'fix'; state: 'draft' | 'submitted' | 'returned'; base: Build; proposed: Build; playerNote: string; dmNote: string | null; version: string; submittedAt: Date | null }
+interface OpenRequest { id: string; characterId: string; kind: 'level-up' | 'fix'; state: 'draft' | 'submitted' | 'returned'; base: Build; proposed: Build; playerNote: string; dmNote: string | null; version: string; submittedAt: Date | null } // version: of the proposed build and the player's note
 type Refused = { ok: false; reason: 'stale' | 'gone' | 'not-yours' | 'invalid' | 'blocked' | 'nothing'; message: string };
 openRequest(campaignId: string, characterId: string): OpenRequest | null;
 waitingRequests(campaignId: string): (OpenRequest & { name: string; owner: string | null })[]; // submitted, newest first
-saveRequest(me: Me, characterId: string, input: { build: unknown; note: string; version: string | null }): { ok: true; version: string } | Refused;
+saveRequest(me: Me, characterId: string, input: { build: unknown; note: string; version: string }): { ok: true; version: string } | Refused;
 sendRequest(me: Me, characterId: string, version: string): { ok: true } | Refused;
 takeBackRequest(me: Me, characterId: string): { ok: true } | Refused;
-discardRequest(me: Me, characterId: string): { ok: true } | Refused;     // the player: draft or returned; the DM: any
-returnRequest(me: Me, characterId: string, note: string): { ok: true } | Refused;
+discardRequest(me: Me, characterId: string, version: string): { ok: true } | Refused; // the player: draft or returned; the DM: any
+returnRequest(me: Me, characterId: string, input: { note: string; version: string }): { ok: true } | Refused;
 acceptRequest(me: Me, characterId: string, version: string): { ok: true } | Refused;
 saveAsDm(me: Me, characterId: string, input: { build: unknown; version: string }): { ok: true } | Refused;
-changeRequestBuild(campaignId: string, characterId: string, change: (b: Build) => Build): boolean; // allow and disallow
+changeRequestBuild(campaignId: string, characterId: string, change: (b: Build) => Build): boolean; // allow and disallow, only while the request is submitted
 ```
-`version` is `versionOf(proposed)` for a request. For a first save (`null`) there must be no open request. For `saveAsDm` it is `versionOf` of the approved build. The first save stores the approved build as `base`.
+`version` is always the one the page showed. A request's is a hash of its build and the player's note, so an old tab can't
+wipe a note, and the DM can't accept after it changed. For a first save and for `saveAsDm` it is `versionOf` of the
+approved build. Taking a request back needs none, since nothing gets lost. The first save stores the approved build as `base`.
 
 - [ ] **Unit,** in memory as in PR 3, with a DM, two players and an accepted character:
   - Save, save again, send, return with a note, save, send, accept: the approved build is the proposal, the request is `approved`, and `openRequest` gives `null`. `kind` is `level-up`.
   - Another player gets `not-yours` from every function, and nothing changes. So does the owner from `acceptRequest`, `returnRequest` and `saveAsDm`.
   - Saving with an old version, or a second first save, gives `stale`. Saving a submitted request gives `gone`.
   - A build that slips in `allowed` is saved without it.
-  - Sending a build equal to `base` gives `nothing`.
+  - Sending a build equal to `base` gives `nothing`. So does one where `buildChanges` shows nothing, and `saveAsDm` answers the same.
+  - An allowance covers one problem that reads the same, so every message says what is there: "not 3 cantrips". Accepting drops the ones that cover nothing.
+  - Accepting and `saveAsDm` say so on the sheet when armor class moves: "level-up accepted. Armor class 14 → 15."
   - Accepting with a rule problem gives `blocked`. It works after `changeRequestBuild` with `allow`. An open choice doesn't block it.
   - **Review focus 3:** after `takeBackRequest`, `acceptRequest` gives `gone`. A second accept gives `gone`.
   - **Review focus 4:** the DM raises a feat's prerequisite between send and accept: `blocked`.
@@ -641,7 +652,7 @@ EVERYONE: { name: string; text: string }[]; // Attack, Dash, Disengage, Dodge, H
 
 **Files:** Create `src/lib/characters/RequestReview.svelte`, `src/lib/characters/builder/ChangesTable.svelte`. Modify `src/routes/characters/[id]/{+page.server.ts,+page.svelte}`, `src/routes/{+page.server.ts,+page.svelte}`
 
-**Consumes:** `waitingRequests`, `openRequest`, `acceptRequest`, `returnRequest`, `discardRequest`, `takeBackRequest`, `buildChanges`, `wear`.
+**Consumes:** `waitingRequests`, `openRequest`, `acceptRequest`, `returnRequest`, `discardRequest`, `takeBackRequest`, `buildChanges`, `wear`. The forms for accepting, returning and discarding send the `version` the page showed. Allowing a rule changes it.
 **Produces:** form actions `acceptRequest`, `returnRequest`, `discardRequest` and `takeBackRequest` on the character page; `ChangesTable { changes: ReturnType<typeof buildChanges> }`, which also replaces that page's own before and after tables.
 
 - [ ] **Home page:** waiting requests are listed with the drafts, newest first, as "Mira: level 3 → 4" or "Mira: changes", with who sent it and how many points are open or broken. A player sees their own request with its state. Other players see nothing of it.
@@ -663,12 +674,13 @@ EVERYONE: { name: string; text: string }[]; // Attack, Dash, Disengage, Dodge, H
 **Produces:** `/characters/<id>/change?mode=level` and `?mode=change`; form actions `save`, `send`, `discard`, `apply` (the DM).
 
 - [ ] **Load.** 404 for anyone but the character's player and the DM, for drafts, and for the sample. Send the player back to the sheet if their request is `submitted`, and the DM if any request is open. Data: `base`, `proposed`, `version`, `playerNote`, `dmNote`, `entries: builderEntries(...)`, `dm`, `mode`.
-- [ ] **State.** The numbers use what the character wears: `computeSheet` and `buildChanges` get `wear(build, items, lookup)`. `content = makeContent(entries)`; `now` starts as `proposed`, or as `addLevel(base, class)` for `mode=level`, where the class is the only one, or chosen first when there are several. `choicesFor`, `computeSheet` and `buildChanges` are `$derived`. Each input calls `setField`.
+- [ ] **State.** The numbers use what the character wears: `computeSheet` and `buildChanges` get `wear(build, items, lookup)`. `content = makeContent(entries)`; `now` starts as `proposed`, or as `addLevel(base, class)` for `mode=level`, where the class is the only one, or chosen first when there are several. `choicesFor`, `computeSheet` and `buildChanges` are `$derived`. Each input calls `setField` with `base`, or a corrected split moves the final scores. The page takes the `version` that each save gives back.
 - [ ] **Sections** as in the design's sketch: with `mode=level`, fresh or open ones first, marked **New**, and the rest under "Everything else". `SectionCard` shows "n of m chosen". Spell lists use `SpellPicker.svelte`, and the page includes `SpellPanel.svelte` (see the [spell traits design](../specs/2026-12-29-spell-traits-and-side-window-design.md)). `suggest` shows the draft form's link to suggest an entry.
 - [ ] **Removed picks:** a message above the sections, "Removed: Alert, because Orc gives no origin feat.", with **Undo**, which restores the build from before that change. It has `role="status"` and stays until the next change.
 - [ ] **Saving** one second after the last change, one save at a time, always with the latest version. States: "Saving…", "Saved 14:02", "Not saved. Trying again…" (every 10 seconds, and on the browser's `online` event), and for `stale` the message with a **Reload** button and no more saving. A redirect to `/login` shows "Your session has ended. Sign in in another tab, then come back here." Leaving with unsaved work asks first. The DM's page doesn't save by itself.
 - [ ] **Note:** "Note for the DM (optional)", at most 1,000 characters, saved with the changes. A returned request shows the DM's note at the top.
 - [ ] **Sending** saves first. With something open or broken it asks: "3 things are still open or against the rules. Send it anyway?" **Discard** asks: "Discard your changes? This can't be undone." The DM gets **Apply** instead, which shows `ChangesTable` first.
+- [ ] **A rule the DM breaks on purpose:** `saveAsDm` takes no `allowed` from the page, so a new rule problem gives `blocked`, and there is no request to allow it on. Add an input that only the DM has, with a reason for each problem, and let `saveAsDm` allow exactly those.
 - [ ] **Sheet buttons** for the player and the DM: **Level up** (not at level 20) and **Change something**, or the request's state: **Continue your changes**, or "Waiting for the DM". Remove "and can only be filled in once the character builder is there" from the draft text.
 - [ ] **Live.** On a copy with accepted characters, at 375 and 1280 pixels wide, light and dark: level up a druid, a fighter and a wizard to 4; change a species and undo it; leave and come back. **Review focus 2:** stop the server during an edit, start it again, and the work is saved. Every control has a label and works with the keyboard. No console errors.
 - [ ] **Perf.** In the browser, from an input to the updated page: slowest 5% of 50 changes under 50 ms on the DM's PC.
@@ -785,6 +797,7 @@ latestSwap(characterId: string, lookup: Lookup): { at: Date; out: string[]; in: 
   - If the carried swap gives a submitted request a new problem or open choice, its state becomes `returned`, with the DM note "Your spell or mastery swap changed this request. Check it and send it again."
   - `sendRequest` with only an allowed swap saves it as a swap and removes the request.
   - Someone else's character, and a build that isn't a swap, are refused.
+  - `saveSwap` goes through `dropUnusedAllowed`, like accepting. A swap carried into a request changes its `version`, so a page that is open on it has to be reloaded.
 - [ ] **Page:** `?mode=swap` shows only `swapFields`, starts from the approved build, and has a **Save** button instead of saving by itself. In the other modes the button says **Save** when `swapBetween` finds a swap.
 - [ ] **Sheet:** the button **Swap spells or masteries** when `swapFields` isn't empty, also while a request is open. Below the spells: "Last swap, 29 December: Moonbeam for Barkskin."
 - [ ] **Live.** Swap while a level-up waits for the DM, then accept it: the sheet has both. Try to post a cantrip as a swap: refused.
@@ -806,10 +819,13 @@ latestSwap(characterId: string, lookup: Lookup): { at: Date; out: string[]; in: 
 
 ## Known limits
 
-From the design, plus two found while planning. Both are choices inside an invocation:
+From the design, plus what was found while planning and in the review of PR 6:
 
 - **Pact of the Tome:** its spells stay on the character and can be removed, but the page doesn't offer new ones.
 - **Lessons of the First Ones:** the origin feat it gives has no place in a build. The option has a reminder that says so.
+- **Mystic Arcanum** (warlock 11, 13, 15 and 17) and **Magical Discoveries** (College of Lore 6): the spells have no place in a build. A line next to the class's spells asks the player to put them in the note.
+- **The order of classes:** the app knows the first class, not the order of the levels after it. A raise from another class counts for a feat's prerequisite, even if it came later.
+- **Spells from a feature the app doesn't know** are kept as they were, and nobody checks that the character still has the feature.
 
 ## Not proven yet
 

@@ -118,9 +118,20 @@ test('importing again keeps what the DM already allowed', () => {
 	const kept = { code: 'differs', message: 'a', reason: 'Fine' };
 	assert.deepEqual(mergeAllowed(build(), build({ allowed: [kept] })).allowed, [kept]);
 	assert.equal(mergeAllowed(build(), build()).allowed, undefined);
+	assert.deepEqual(mergeAllowed(build({ allowed: [kept] }), build({ allowed: [kept, kept] })).allowed, [kept, kept]); // two problems that read the same
 });
 
 test('ids are swapped only where the whole value is the id', () => {
 	const v = remapIds({ a: 'hb-x', b: ['hb-x', 'hb-x-ray'], c: { d: 'the hb-x thing' }, n: 1 }, new Map([['hb-x', 'mine']]));
 	assert.deepEqual(v, { a: 'mine', b: ['mine', 'hb-x-ray'], c: { d: 'the hb-x thing' }, n: 1 });
+});
+
+test('of two problems that read the same, the one with this reason is taken back', () => {
+	const issue = { code: 'x', message: 'Twice the same.' };
+	const both = allow(allow(build(), issue, 'First'), issue, 'Second');
+	const reasons = (b: Build) => b.allowed!.map((a) => a.reason);
+	assert.deepEqual(reasons(disallow(both, { ...issue, allowed: 'Second' })), ['First']);
+	assert.deepEqual(reasons(disallow(both, { ...issue, allowed: 'First' })), ['Second']);
+	assert.deepEqual(reasons(allow(both, { ...issue, allowed: 'Second' }, 'Better')), ['First', 'Better']);
+	assert.deepEqual(reasons(disallow(both, issue)).length, 1); // without a reason, any one of them
 });

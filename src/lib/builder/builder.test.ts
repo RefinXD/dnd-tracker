@@ -14,6 +14,7 @@ const content = makeContent([
 	...entries,
 	{ id: 'moon', type: 'subclass', name: 'Circle of the Moon', classes: ['druid'], spells: [{ level: 3, spellId: 'w7' }] },
 	{ id: 'champion', type: 'subclass', name: 'Champion', classes: ['fighter'] },
+	{ id: 'college-of-lore', type: 'subclass', name: 'College of Lore', classes: ['bard'], skillChoice: { count: 3 } },
 	general('war-caster', 'War Caster', { raises: ['int', 'wis', 'cha'], prereq: { minLevel: 4, spellcasting: true } }),
 	{ id: 'archery', type: 'feat', name: 'Archery', featKind: 'fighting-style' },
 	invocation('option-devils-sight', "Devil's Sight", { level: 2 }),
@@ -229,7 +230,7 @@ test('a feat the character cannot take yet is offered last, with the reason', ()
 	const f = field(druid4, 'feat.druid.4', 'select');
 	assert.deepEqual(f.options.filter((o) => o.blocked), []); // Dexterity 14 is enough for Grappler
 	const clumsy = field({ ...druid4, baseScores: s(8, 8, 14, 8, 15, 12) }, 'feat.druid.4', 'select');
-	assert.deepEqual(clumsy.options.at(-1), { id: 'grappler', name: 'Grappler', blocked: 'needs Strength 13 or Dexterity 13' });
+	assert.deepEqual(clumsy.options.at(-1), { id: 'grappler', name: 'Grappler', blocked: 'needs Strength 13 or Dexterity 13, not 8 and 8' });
 	const noCaster = field({ ...fighter4, feats: fighter4.feats.slice(0, 2) }, 'feat.fighter.4', 'select');
 	assert.equal(optionOf(noCaster, 'war-caster')!.blocked, 'needs the ability to cast at least one spell');
 });
@@ -238,7 +239,7 @@ test('a picked option that breaks a rule stays, with the reason', () => {
 	const clumsy = withFeat(feat4('grappler', { asi: { dex: 1 } }), { baseScores: s(8, 8, 14, 8, 15, 12) });
 	const f = field(clumsy, 'feat.druid.4', 'select');
 	assert.equal(f.value, 'grappler');
-	assert.equal(optionOf(f, 'grappler')!.blocked, 'needs Strength 13 or Dexterity 13');
+	assert.equal(optionOf(f, 'grappler')!.blocked, 'needs Strength 13 or Dexterity 13, not 8 and 8');
 
 	const lost = field({ ...druid3, spells: picks('druid', 'c1', 'c2', 'w1', 'w2', 'w3', 'w4', 'w5', 'charm') }, 'prepared.druid', 'checks');
 	assert.ok(lost.picked.includes('charm'));
@@ -288,10 +289,10 @@ test('a skill that something else gives as well does not use up a pick', () => {
 	assert.equal(optionOf(f, 'history'), undefined);
 });
 
-test('level feats: general ones, epic boons from level 19, and none twice', () => {
+test('level feats: epic boons from level 19, and none twice', () => {
 	const f = field(druid4, 'feat.druid.4', 'select');
 	assert.ok(ids(f).includes('war-caster') && ids(f).includes('ability-score-improvement'));
-	for (const id of ['boon', 'alert', 'defense']) assert.ok(!ids(f).includes(id), id);
+	for (const id of ['boon', 'alert', 'defense']) assert.ok(!ids(f).includes(id), id); // Alert comes from the background
 
 	const at = (level: number, ...taken: FeatPick[]) => ({ ...druid3, classes: [{ classId: 'druid', level, subclassId: 'moon' }], feats: [...druid3.feats, ...taken] });
 	assert.ok(ids(field(at(19), 'feat.druid.19', 'select')).includes('boon'));
@@ -644,7 +645,8 @@ test('every choice on offer can be made, and the field then shows it', () => {
 	for (const [name, b] of Object.entries({ ...all, elf3, rolledDruid }))
 		for (const f of fieldsOf(b)) {
 			const at = `${name}: ${f.name}`;
-			const other = 'options' in f ? f.options.find((o) => !valuesOf(f).includes(o.id))?.id : undefined;
+			const fixed = f.name === 'background' && b.bonusesIncluded; // it waits for the split
+			const other = 'options' in f && !fixed ? f.options.find((o) => !valuesOf(f).includes(o.id))?.id : undefined;
 			const want = f.kind === 'checks' ? [...f.picked.slice(1), ...(other ? [other] : [])] : f.kind === 'number' ? [String(f.value === f.max ? f.min : f.max)] : f.kind === 'text' ? ['Something'] : other ? [other] : [];
 			if (!want.length || f.name === 'granted') continue; // nothing else to choose
 			const { build } = set(b, f.name, ...want);
@@ -874,4 +876,212 @@ test('hostile input never throws, and a build that is accepted can be shown', ()
 				buildChanges(b, got.build, lookup);
 			}
 	assert.ok(accepted > 100, `${accepted}`);
+});
+
+// ---- Another background, after scores that included the bonuses of the first
+
+const included = (b: Build, name: string, ...values: string[]) => setField(b, name, values, content, unsplitDruid).build;
+const finals = (b: Build) => computeSheet(b, lookup).scores;
+
+test('another background waits until the player says where the included bonuses went', () => {
+	const f = field(unsplitDruid, 'background', 'select');
+	assert.equal(optionOf(f, 'old-soldier')!.blocked, undefined);
+	assert.ok(f.options.length > 1);
+	for (const o of f.options.filter((x) => x.id !== 'old-soldier')) assert.equal(o.blocked, 'say first where the bonuses from Old Soldier went');
+	assert.deepEqual(set(unsplitDruid, 'background', 'criminal'), { build: unsplitDruid, removed: [] });
+	assert.deepEqual(read(sent({ ...unsplitDruid, backgroundId: 'criminal' }), unsplitDruid), REFUSED);
+	assert.ok(field(druid3, 'background', 'select').options.every((o) => !o.blocked));
+});
+
+test('another background after the split keeps the starting scores and moves the final ones', () => {
+	const known = included(unsplitDruid, 'split', 'con:1,wis:2');
+	const moved = included(included(known, 'background', 'criminal'), 'split', 'dex:2,con:1');
+	assert.deepEqual(moved.baseScores, druid3.baseScores);
+	assert.deepEqual([finals(moved).dex, finals(moved).con, finals(moved).wis], [16, 15, 15]);
+	assert.deepEqual(checkBuild(moved, lookup).filter((i) => /score|point|bonus/i.test(i.message)), []);
+	const again = included(moved, 'split', 'dex:1,con:2');
+	assert.deepEqual(again.baseScores, druid3.baseScores);
+
+	// Back at the first background, a split is a correction again: the final scores are the ones the player knows.
+	const back = included(again, 'background', 'old-soldier');
+	for (const split of ['con:1,wis:2', 'con:2,wis:1']) assert.deepEqual(finals(included(back, 'split', split)), unsplitDruid.baseScores, split);
+	assert.deepEqual(included(back, 'split', ''), unsplitDruid);
+});
+
+test('a split can go back to undecided only with the background the scores include', () => {
+	const known = included(unsplitDruid, 'split', 'con:1,wis:2');
+	const none = (b: Build) => {
+		const f = choicesFor(unsplitDruid, b, content).sections.flatMap((x) => x.fields).find((x) => x.name === 'split')!;
+		return f.kind === 'select' && f.none;
+	};
+	const other = included(known, 'background', 'criminal');
+	assert.deepEqual([none(known), none(other)], ['Not decided yet', undefined]);
+	assert.deepEqual(included(other, 'split', ''), other);
+	const typed = included(known, 'base.str', '9');
+	assert.deepEqual(setField(typed, 'split', [''], content, unsplitDruid), {
+		build: unsplitDruid,
+		removed: [{ what: 'The starting scores you entered', why: 'the scores include the bonuses from Old Soldier again' }]
+	});
+	for (const b of [known, other, typed]) assert.equal(read(sent(b), unsplitDruid).ok, true);
+});
+
+test('starting scores that changed always show, also with another background', () => {
+	const rows = (after: Build) => change(unsplitDruid, after, 'Starting scores').map(([, is]) => is).join();
+	const known = included(unsplitDruid, 'split', 'con:1,wis:2');
+	assert.equal(rows(known), '');
+	assert.equal(rows({ ...known, baseScores: { ...known.baseScores, con: 15 } }), 'Constitution 15 instead of 14');
+	const criminal: Build = { ...known, backgroundId: 'criminal', backgroundBonuses: { dex: 2, con: 1 } };
+	assert.equal(rows(criminal), 'Without +2 Wisdom, +1 Constitution from Old Soldier');
+	const were = 'They were 8, 14, 15, 8, 17, 12 with the bonuses from Old Soldier, and those don\'t explain the difference';
+	assert.equal(rows({ ...criminal, baseScores: unsplitDruid.baseScores }), `8, 14, 15, 8, 17, 12. ${were}`); // the old bonuses would count too
+	assert.equal(rows({ ...criminal, baseScores: s(10, 12, 14, 8, 17, 12) }), `10, 12, 14, 8, 17, 12. ${were}`);
+	assert.deepEqual(change(druid3, { ...druid3, backgroundId: 'criminal', baseScores: { ...druid3.baseScores, str: 9 } }, 'Starting scores'), [['', 'Strength 9 instead of 8']]);
+});
+
+// ---- What a level feat can be, and what goes past 20
+
+const levelled = (classId: string, level: number, subclassId: string, over: Partial<Build> = {}): Build => ({ ...druid3, abilityMethod: 'manual', classes: [{ classId, level, subclassId }], options: [], spells: [], ...over });
+
+test('a level feat can be any feat the character qualifies for, and says what it is', () => {
+	const bare: Build = { ...druid4, feats: [] };
+	const names = field(bare, 'feat.druid.4', 'select').options.map((o) => o.name);
+	assert.deepEqual(names.filter((n) => /\(/.test(n)), ['Alert (origin feat)', 'Magic Initiate (Cleric, origin feat)', 'Magic Initiate (Druid, origin feat)', 'Magic Initiate (Wizard, origin feat)', 'Skilled (origin feat)']);
+	assert.ok(names.indexOf('War Caster') < names.indexOf('Alert (origin feat)'));
+	const fighter = field({ ...fighter4, feats: fighter4.feats.slice(0, 2) }, 'feat.fighter.4', 'select');
+	assert.deepEqual(fighter.options.filter((o) => /Style feat/.test(o.name)).map((o) => [o.name, o.blocked]), [['Archery (Fighting Style feat)', undefined]]); // Defense is taken
+
+	const boon = (b: Build, name: string) => optionOf(field(b, name, 'select'), 'boon');
+	const multi: Build = { ...fighter4, classes: [{ classId: 'rogue', level: 8, subclassId: 'champion' }, { classId: 'fighter', level: 12, subclassId: 'champion' }], feats: [] };
+	assert.deepEqual(boon(multi, 'feat.fighter.12'), { id: 'boon', name: 'Boon of Fate (epic boon)' });
+	assert.equal(boon(multi, 'feat.fighter.8'), undefined); // character level 16 at most
+	assert.equal(boon(levelled('druid', 19, 'moon'), 'feat.druid.19')!.blocked, undefined);
+});
+
+test('Magic Initiate as a level feat has its list and its spells', () => {
+	const { build } = set(druid4, 'feat.druid.4', 'magic-initiate:wizard');
+	assert.deepEqual(build.feats.at(-1), { ...feat4('magic-initiate'), spellList: 'wizard' });
+	assert.ok(names(build).includes('mi.wizard.cantrips'));
+	const full = set(set(build, 'mi.wizard.cantrips', 'c4', 'c5').build, 'mi.wizard.spell', 'w9').build;
+	assert.deepEqual(checkBuild(full, lookup).filter((i) => i.path?.startsWith('feats')), []);
+	assert.equal(read(sent(full)).ok, true);
+	assert.deepEqual(set(full, 'feat.druid.4', 'war-caster').build.spells, druid4.spells);
+});
+
+test('an epic boon leaves the other raises at 20', () => {
+	const asi = (classLevel: number, raise: Partial<Scores>) => ({ ...feat4('ability-score-improvement', { asi: raise }), classLevel });
+	const boon: FeatPick = { ...feat4('boon', { asi: { wis: 1 } }), classLevel: 19 };
+	const b = levelled('druid', 19, 'moon', { baseScores: s(8, 14, 14, 8, 17, 12), backgroundBonuses: { wis: 2, con: 1 }, feats: [...druid3.feats, asi(4, { con: 2 }), boon] });
+	const raise = field(b, 'feat.druid.4.raise', 'select');
+	assert.match(optionOf(raise, 'wis:2')!.blocked!, /Wisdom is 21 without its epic boon/);
+	assert.equal(optionOf(raise, 'con:1,wis:1')!.blocked, undefined);
+
+	const over: Build = { ...b, feats: [...druid3.feats, asi(4, { wis: 2 }), boon] };
+	assert.deepEqual(fieldsOf(over).filter((f) => f.issues.some((i) => i.code === 'score-cap')).map((f) => f.name), ['feat.druid.4.raise']);
+	const own = field(over, 'feat.druid.19.raise', 'select');
+	assert.ok(own.options.every((o) => !o.blocked)); // the boon isn't what goes too high
+});
+
+test('a feat is offered by what the character had at that level', () => {
+	const b = levelled('druid', 8, 'moon', { baseScores: s(11, 11, 14, 8, 15, 12), feats: [...druid3.feats, { ...feat4('ability-score-improvement', { asi: { str: 2 } }), classLevel: 8 }] });
+	assert.equal(optionOf(field(b, 'feat.druid.4', 'select'), 'grappler')!.blocked, 'needs Strength 13 or Dexterity 13, not 11 and 11');
+});
+
+test('a Champion has a second place for a Fighting Style', () => {
+	const champion = (level: number, ...ids: string[]): Build => ({ ...fighter4, classes: [{ classId: 'fighter', level, subclassId: 'champion' }], feats: [fighter4.feats[0], ...ids.map((featId): FeatPick => ({ featId, from: 'fighting-style', classId: 'fighter' }))] });
+	const styles = (b: Build) => fieldsOf(b).flatMap((f) => (/style\d?$/.test(f.name) && f.kind === 'select' ? [[f.name, f.value, f.issues.length]] : []));
+	assert.deepEqual(styles(champion(6, 'defense')), [['feat.fighter.style', 'defense', 0]]);
+	assert.deepEqual(styles(champion(7)), [['feat.fighter.style', '', 1]]); // the second place opens after the first
+	assert.deepEqual(styles(champion(7, 'defense')), [['feat.fighter.style', 'defense', 0], ['feat.fighter.style2', '', 1]]);
+	const { build } = set(champion(7, 'defense'), 'feat.fighter.style2', 'archery');
+	assert.deepEqual(build, champion(7, 'defense', 'archery'));
+	assert.deepEqual(styles(build), [['feat.fighter.style', 'defense', 0], ['feat.fighter.style2', 'archery', 0]]);
+	assert.deepEqual(set(build, 'feat.fighter.style2').build, champion(7, 'defense'));
+	assert.ok(!ids(field(champion(7, 'defense'), 'feat.fighter.style2', 'select')).includes('defense'));
+	assert.deepEqual(set(build, 'level.fighter', '6'), { build: champion(6, 'defense'), removed: [{ what: 'Archery', why: 'Fighter 6 has only one Fighting Style' }] });
+	assert.deepEqual(set(build, 'subclass.fighter', 'eldritch-knight').removed.map((r) => r.what), ['Archery']);
+});
+
+test('what the app has no place for is said next to the spells', () => {
+	const help = (classId: string, level: number, subclassId: string) => field(levelled(classId, level, subclassId), `prepared.${classId}`, 'checks').help;
+	assert.equal(help('warlock', 11, 'fiend'), "The app doesn't have a place for your Mystic Arcanum yet. Put it in your note.");
+	assert.equal(help('warlock', 10, 'fiend'), undefined);
+	assert.equal(help('bard', 6, 'college-of-lore'), "The app doesn't have a place for your Magical Discoveries yet. Put them in your note.");
+	assert.deepEqual([help('bard', 5, 'college-of-lore'), help('bard', 6, 'lore')], [undefined, undefined]);
+});
+
+test('expertise that nothing can fill is not asked for', () => {
+	const scholar = (...skills: string[]) => wizard({ backgroundId: 'criminal', backgroundBonuses: { int: 2, con: 1 }, feats: [{ featId: 'alert', from: 'background' }], skills, expertise: [] });
+	assert.equal(names(scholar('insight')).includes('expertise'), false);
+	const f = field(scholar('insight', 'nature'), 'expertise', 'checks');
+	assert.deepEqual([f.count, ids(f), f.issues.map((i) => i.message)], [1, ['nature'], ['Choose 1 more expertise skill for Wizard: Nature.']]);
+});
+
+// ---- What a change says
+
+test('another starting class shows, also with the same classes and levels', () => {
+	const b: Build = { ...druid3, classes: [{ classId: 'fighter', level: 1 }, ...druid3.classes] };
+	assert.deepEqual(choices(b, { ...b, classes: [...b.classes].reverse() }), [{ label: 'Starting class', before: 'Fighter', after: 'Druid' }]);
+	assert.deepEqual(change(druid3, addLevel(druid3, 'fighter'), 'Starting class'), []);
+});
+
+test('the roll of a level that is now the first one is taken out, with a line', () => {
+	const b: Build = { ...druid3, hpMethod: 'rolled', options: [], classes: [{ classId: 'fighter', level: 1 }, { ...druid3.classes[0], hpRolls: [2, 5, 6] }] };
+	const { build, removed } = removeClass(b, 'fighter', content);
+	assert.deepEqual(removed, [{ what: 'Hit point roll 2 for Druid 1', why: "it is now the character's first level, which gives the whole hit die" }]);
+	assert.deepEqual(build.classes, [{ ...druid3.classes[0], hpRolls: [null, 5, 6] }]);
+	assert.deepEqual(removeClass({ ...b, spells: [] }, 'druid', content).removed.map((r) => r.what), ['Circle of the Moon', 'Hit point roll 2 for Druid 1', 'Hit point roll 5 for Druid 2', 'Hit point roll 6 for Druid 3']);
+});
+
+test('rolls that go with a level are named, also while hit points are the average', () => {
+	const b: Build = { ...rolledDruid, hpMethod: 'average' };
+	assert.deepEqual(set(b, 'level.druid', '3').removed, [{ what: 'Hit point roll 7 for Druid 4', why: 'Druid is now level 3' }]);
+});
+
+// ---- What a page can't slip past the DM
+
+const fey4 = withFeat(feat4('fey-touched', { asi: { wis: 1 } }), { spells: [...druid4.spells, { spellId: 'charm', grantedBy: 'fey-touched', prepared: true }] });
+
+test('a spell can not stay when its feat goes', () => {
+	const swapped = { ...fey4, feats: [...druid4.feats, feat4('war-caster', { asi: { wis: 1 } })] };
+	assert.deepEqual(read(sent(swapped), fey4), REFUSED);
+	assert.deepEqual(read(sent(swapped), swapped), { ok: true, build: swapped }); // it had already lost its feat
+	assert.equal(read(sent({ ...swapped, spells: druid4.spells }), fey4).ok, true);
+	assert.deepEqual(readBuild(sent(swapped), druid3, content, fey4), REFUSED); // the feat was only in the draft
+	const tome: Build = { ...warlock5, options: invocations('Pact of the Tome') };
+	assert.deepEqual(read(sent({ ...tome, options: [] }), tome), REFUSED);
+	assert.deepEqual(read(sent({ ...elf3, speciesId: 'orc', lineageId: undefined }), elf3), REFUSED);
+});
+
+test('Magic Initiate without a spell list gives no spells', () => {
+	const b = wizard({ feats: [{ featId: 'magic-initiate', from: 'background' }], spells: [...picks('wizard', 'c1'), { spellId: 'fireball', grantedBy: 'magic-initiate', prepared: true }] });
+	assert.deepEqual(read(sent(b), wizard()), REFUSED);
+	assert.equal(read(sent({ ...b, spells: picks('wizard', 'c1') }), wizard()).ok, true);
+	assert.deepEqual(choicesFor(b, b, content).other, []);
+	assert.ok(field(b, 'granted', 'checks').issues.some((i) => i.code === 'spell-source'));
+});
+
+test('included bonuses can only go when the split says where', () => {
+	const { bonusesIncluded: _, ...dropped } = unsplitDruid;
+	for (const backgroundBonuses of [{}, { wis: 2 }, { wis: 2, con: 2 }, { wis: 1, con: 1 }]) assert.deepEqual(read(sent({ ...dropped, backgroundBonuses }), unsplitDruid), REFUSED, JSON.stringify(backgroundBonuses));
+	assert.equal(read(sent({ ...dropped, backgroundBonuses: { wis: 2, con: 1 } }), unsplitDruid).ok, true);
+	assert.equal(read(sent({ ...druid3, backgroundBonuses: {} })).ok, true); // nothing was included, so nothing counts twice
+});
+
+test('spells of every class but the wizard are always prepared', () => {
+	const off = (b: Build) => ({ ...b, spells: b.spells.map((p) => ({ ...p, prepared: false })) });
+	assert.deepEqual(read(sent(off(druid3))), { ok: true, build: druid3 });
+	const book = off(wizard());
+	assert.deepEqual(read(sent(book), wizard()), { ok: true, build: book });
+});
+
+test('what the stored draft already has stays readable after a change to the library', () => {
+	const later = makeContent(content.catalog.map((e) => (e.id === 'fey-touched' ? { ...e, spellChoice: undefined } : e)));
+	const again = (b: Build, draft?: Build) => readBuild(sent(b), druid3, later, draft);
+	assert.equal(again(fey4).ok, false);
+	const edited = { ...fey4, skills: ['nature', 'insight'] };
+	assert.deepEqual(again(edited, fey4), { ok: true, build: edited });
+	assert.equal(again({ ...edited, spells: [...edited.spells, { spellId: 'bolt', grantedBy: 'fey-touched' }] }, fey4).ok, false);
+	const gone = makeContent(content.catalog.filter((e) => e.id !== 'human'));
+	const human: Build = { ...druid3, speciesId: 'human' };
+	assert.deepEqual([readBuild(sent(human), druid3, gone).ok, readBuild(sent(human), druid3, gone, human).ok], [false, true]);
 });

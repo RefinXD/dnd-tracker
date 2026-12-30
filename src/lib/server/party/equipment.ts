@@ -8,7 +8,7 @@ import { loadContent } from '../content.ts';
 import { db, schema } from '../db/index.ts';
 import { likePattern } from '../library/core.ts';
 import { readItems } from './read-items.ts';
-import { canManage, canSee, changeBuild, getCharacter, listParty, type Me } from './store.ts';
+import { canManage, canSee, changeBuild, getCharacter, listParty, OPEN_REQUEST, type Me } from './store.ts';
 
 const { characters, entries } = schema;
 
@@ -28,7 +28,7 @@ export type ItemResult = { ok: true; message?: string } | { ok: false; message: 
 
 const no = (message: string) => ({ ok: false as const, message });
 const between = (n: number, min: number, max: number) => Number.isInteger(n) && n >= min && n <= max;
-const acOf = (b: Build, items: Item[], lookup: Lookup) => computeSheet(wear(b, items, lookup), lookup).ac;
+export const acOf = (b: Build, items: Item[] | null, lookup: Lookup) => computeSheet(wear(b, items, lookup), lookup).ac;
 
 /** What a form with an item change says. The values are checked by `changeItem`. */
 export function itemChangeFrom(form: FormValues): ItemChange | undefined {
@@ -125,7 +125,7 @@ function applyChange(items: Item[], change: ItemChange, lookup: Lookup): Applied
 }
 
 /** What the sheet says about a change of armor class, or nothing when the number stays the same. */
-const acChange = (did: string, before: number, after: number) => (before === after ? {} : { acChange: { at: Date.now(), text: `${did}. Armor class ${before} → ${after}.` } });
+export const acChange = (did: string, before: number, after: number) => (before === after ? {} : { acChange: { at: Date.now(), text: `${did}. Armor class ${before} → ${after}.` } });
 
 /** One change to the list by the character's player or the DM. Armor class follows, and the sheet says so. */
 export function changeItem(me: Me, characterId: string, change: ItemChange): ItemResult {
@@ -152,7 +152,7 @@ export function setAcBonus(me: Me, characterId: string, bonus: number): ItemResu
 		const { ac: _, ...others } = bonuses ?? {};
 		const next = { ...others, ...(bonus && { ac: bonus }) };
 		const build: Build = Object.keys(next).length ? { ...rest, bonuses: next } : rest;
-		if (!changeBuild(me.campaignId, characterId, () => build)) return no("This can't be changed now. Reload the page.");
+		if (!changeBuild(me.campaignId, characterId, () => build)) return no(OPEN_REQUEST);
 		const { lookup } = loadContent(me.campaignId);
 		const [before, after] = [c.build, build].map((b) => acOf(b, c.items, lookup));
 		tx.update(characters).set(acChange(bonus ? `set the other bonus to ${signed(bonus)}` : 'took the other bonus off', before, after)).where(eq(characters.id, characterId)).run();

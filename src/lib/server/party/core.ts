@@ -1,6 +1,6 @@
 // Reviewing an imported character: does the sheet match the one it came from, what is still open, and what breaks the
 // rules. Pure functions, tested in ./party.test.ts; the database side is in ./store.ts.
-import { checkBuild, computeSheet, problems, toSettle, wear, type Sheet } from '../../rules/index.ts';
+import { checkBuild, computeSheet, markAllowed, problems, toSettle, wear, type Sheet } from '../../rules/index.ts';
 import type { Allowed, Build, Issue, Item, Lookup } from '../../rules/types.ts';
 import { numberPairs, type SheetNumbers } from '../../builder/changes.ts';
 import type { Imported } from '../db/schema.ts';
@@ -26,7 +26,7 @@ export function reviewBuild(b: Build, lookup: Lookup, imported?: Imported | null
 	const issues = checkBuild(b, lookup);
 	// What the player answered since doesn't count as a difference: the build as it was imported is compared.
 	const compared = imported ? compareNumbers(imported.numbers, imported.before ? sheetOf(imported.before) : sheet, imported.from) : [];
-	for (const i of compared) i.allowed = b.allowed?.find((x) => same(x, i))?.reason;
+	markAllowed(compared, b.allowed);
 	const differences = compared.filter((i) => !i.allowed);
 	const broken = problems(issues);
 	return {
@@ -40,11 +40,29 @@ export function reviewBuild(b: Build, lookup: Lookup, imported?: Imported | null
 	};
 }
 
-type Named = Pick<Issue, 'code' | 'message'>;
+type Named = Pick<Issue, 'code' | 'message' | 'allowed'>;
 const same = (a: Named, b: Named) => a.code === b.code && a.message === b.message;
 
-export const disallow = (b: Build, issue: Named): Build => ({ ...b, allowed: (b.allowed ?? []).filter((a) => !same(a, issue)) });
-export const allow = (b: Build, issue: Named, reason: string): Build => ({ ...b, allowed: [...disallow(b, issue).allowed!, { code: issue.code, message: issue.message, reason }] });
+/** Takes back one allowance. Two problems that read the same each have their own, told apart by the reason in `issue.allowed`. */
+export function disallow(b: Build, issue: Named): Build {
+	const allowed = b.allowed ?? [];
+	const at = allowed.findIndex((a) => same(a, issue) && (issue.allowed === undefined || a.reason === issue.allowed));
+	return { ...b, allowed: allowed.filter((_, n) => n !== at) };
+}
+/** Allows one issue. For one that is allowed already, only the reason changes. */
+export function allow(b: Build, issue: Named, reason: string): Build {
+	const others = (issue.allowed === undefined ? b.allowed : disallow(b, issue).allowed) ?? [];
+	return { ...b, allowed: [...others, { code: issue.code, message: issue.message, reason }] };
+}
+
+/** The build with only what the DM allowed and it still needs, so that an old allowance can't cover a later problem. */
+export function dropUnusedAllowed(b: Build, lookup: Lookup): Build {
+	const { allowed, ...rest } = b;
+	if (!allowed) return b;
+	const unused = markAllowed(checkBuild(rest, lookup), allowed);
+	const used = allowed.filter((a) => !unused.includes(a));
+	return used.length ? { ...b, allowed: used } : rest;
+}
 
 /** A reason from a form: trimmed, and undefined when it's empty or too long. */
 export function readReason(value: unknown): string | undefined {
@@ -54,7 +72,13 @@ export function readReason(value: unknown): string | undefined {
 
 /** A fresh copy of a draft, with what the DM allowed on the old one. */
 export function mergeAllowed(fresh: Build, old: Build): Build {
-	const allowed: Allowed[] = [...(fresh.allowed ?? []), ...(old.allowed ?? []).filter((a) => !fresh.allowed?.some((f) => same(f, a)))];
+	const both = [...(fresh.allowed ?? [])];
+	const missing = (old.allowed ?? []).filter((a) => {
+		const at = both.findIndex((f) => same(f, a));
+		if (at >= 0) both.splice(at, 1);
+		return at < 0;
+	});
+	const allowed: Allowed[] = [...(fresh.allowed ?? []), ...missing];
 	return allowed.length ? { ...fresh, allowed } : fresh;
 }
 
