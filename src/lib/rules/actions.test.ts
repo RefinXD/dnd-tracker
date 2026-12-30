@@ -144,7 +144,7 @@ test('a cantrip with a saving throw', () => {
 
 test('a cantrip that is cast before it is thrown is in both places', () => {
 	const druid = act(hero('druid', 1, { spells: picks('druid', 'produce-flame') }));
-	assert.deepEqual([druid.attacks[1].range, druid.attacks[1].notes], ['60 ft.', ['cast it first, as a bonus action']]);
+	assert.deepEqual([druid.attacks[0].range, druid.attacks[0].notes], ['60 ft.', ['cast it first, as a bonus action']]);
 	assert.deepEqual(druid.bonus.map((a) => a.name), ['Produce Flame']);
 });
 
@@ -155,7 +155,7 @@ test('a cantrip from a feat uses the best score the feat can use, and says so', 
 	const tome = attack(hero('warlock', 1, { baseScores: s(10, 10, 10, 10, 14, 13), spells: [{ spellId: 'fire-bolt', grantedBy: 'Pact of the Tome' }], options: [knows('Pact of the Tome')] }), 'Fire Bolt');
 	assert.deepEqual([tome.hit, tome.notes], [3, []]);
 	const twice = act(hero('wizard', 1, { spells: [...spells, ...picks('wizard', 'fire-bolt')] }));
-	assert.deepEqual(twice.attacks.map((a) => [a.name, a.notes]), [['Unarmed strike', []], ['Fire Bolt', []]]);
+	assert.deepEqual(twice.attacks.map((a) => [a.name, a.notes]), [['Fire Bolt', []], ['Unarmed strike', []]]);
 });
 
 test('a two-handed weapon with a shield', () => {
@@ -223,7 +223,7 @@ test('features by the kind of action they take, from the level that gives them',
 });
 
 test('before the equipment is read, only an unarmed strike and spells', () => {
-	assert.deepEqual(act(hero('wizard', 1, { spells: picks('wizard', 'fire-bolt') }), null).attacks.map((a) => a.name), ['Unarmed strike', 'Fire Bolt']);
+	assert.deepEqual(act(hero('wizard', 1, { spells: picks('wizard', 'fire-bolt') }), null).attacks.map((a) => a.name), ['Fire Bolt', 'Unarmed strike']);
 });
 
 test('the 12 actions everyone has', () => {
