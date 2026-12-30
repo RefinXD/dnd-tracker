@@ -55,7 +55,7 @@ test("a thrown weapon's range is how far it is thrown, and two hands can have th
 	assert.deepEqual([spear?.damage, spear?.range], [{ dice: '1d6', type: 'piercing', twoHands: '1d8' }, [20, 60]]);
 });
 
-test('two weapons still have their 2014 damage in the open data', () => {
+test('two weapons have the wrong damage in the open data', () => {
 	const old = (name: string, dice: string) => corrected({ name, equipment_categories: [], damage: damage(dice, 'Piercing') });
 	assert.deepEqual([old('Trident', '1d6').damage?.damage_dice, old('Trident', '1d6').two_handed_damage?.damage_dice, old('Sling', '1d4').damage?.damage_type.name], ['1d8', '1d10', 'Bludgeoning']);
 	assert.deepEqual(old('Dagger', '1d4').damage, damage('1d4', 'Piercing'));

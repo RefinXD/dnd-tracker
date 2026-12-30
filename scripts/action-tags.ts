@@ -9,7 +9,7 @@ const from = (level: number, tags: ActionTag[]) => tags.map((t) => ({ ...t, leve
 
 const breath = action('Breath Weapon (replaces one attack)');
 
-/** By entry id. A name in brackets says what the rules text leaves to the reader. */
+/** By entry id. Words in brackets after a name are our own short note: `partOf` leaves them out when it looks for the name in the text. */
 export const ACTION_TAGS: Record<string, ActionTag[]> = {
 	'feature-barbarian-rage': bonus(),
 	'feature-berserker-retaliation': reaction(),
@@ -107,13 +107,14 @@ interface OpenSpell {
 /** Its own range, 'Self', is about the flame in your hand. */
 const THROWN_FROM: Record<string, string> = { 'produce-flame': '60 feet' };
 
-/**
- * The numbers of a cantrip that deals damage. True Strike, Shillelagh and Sorcerous Burst have no damage in the data, which
- * is right: the first two work through a weapon, and an 8 on the last one's dice adds another.
- */
+/** Its damage type is the caster's choice, so the data gives it no damage at all. */
+const CHOSEN_TYPE: Record<string, string> = { 'sorcerous-burst': '1d8' };
+
+/** The numbers of a cantrip that deals damage. True Strike and Shillelagh have none: they work through a weapon. */
 export function cantripOf(s: OpenSpell): DamageCantrip | undefined {
-	const dice = s.damage?.damage_at_slot_level?.['0'];
-	const type = s.damage?.damage_type?.name.toLowerCase();
+	const chosen = CHOSEN_TYPE[s.index];
+	const dice = chosen ?? s.damage?.damage_at_slot_level?.['0'];
+	const type = chosen ? 'of a type you choose' : s.damage?.damage_type?.name.toLowerCase();
 	if (s.level || !dice || !type) return undefined;
 	const beams = /two beams at level 5, three beams at level 11, and four beams at level 17/.test(s.description);
 	if (!beams && !s.description.includes(`The damage increases by ${dice} when you reach levels 5`)) throw new Error(`${s.name}: its text doesn't say that it gets more dice at levels 5, 11 and 17.`);

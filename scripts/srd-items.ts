@@ -18,7 +18,7 @@ export interface OpenItem {
 	str_minimum?: number;
 }
 
-/** The item as the 2024 rules have it: the data still gives two weapons their 2014 damage. */
+/** The item as the 2024 rules have it: the data gives the Trident its 2014 damage, and the Sling the wrong damage type. */
 export function corrected(x: OpenItem): OpenItem {
 	const damage = (dice: string, name: string): Damage => ({ damage_dice: dice, damage_type: { index: name.toLowerCase(), name } });
 	if (x.name === 'Trident') return { ...x, damage: damage('1d8', 'Piercing'), two_handed_damage: damage('1d10', 'Piercing') };

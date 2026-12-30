@@ -19,7 +19,7 @@ export interface Attack {
 	spellId?: string;
 }
 
-/** Something to do other than an attack. */
+/** Something listed by the kind of action it takes, without numbers. */
 export interface Act {
 	name: string;
 	from: string; // what gives it, by name
@@ -137,7 +137,7 @@ export function actionsFor(b: Worn, items: Item[] | null, sheet: Sheet, { lookup
 		if (properties.includes('two-handed') && b.shield) notes.unshift('needs both hands');
 		if (!damage) notes.unshift('the library has no damage for it');
 		if (!trained) notes.unshift('not proficient');
-		// Nobody writes down which weapon is the pact weapon. Bonding needs a melee weapon or a magic one.
+		// Nobody writes down which weapon is the pact weapon. It can be any melee weapon, or a magic ranged one, which only counts here if it has a bonus.
 		const pact = invocation('Pact of the Blade') && (!w.ranged || !!bonus);
 		if (pact && (mods.cha > mods[ability] || !trained)) {
 			const score = Math.max(mods.cha, mods[ability]);
@@ -159,7 +159,7 @@ export function actionsFor(b: Worn, items: Item[] | null, sheet: Sheet, { lookup
 		const { weapon } = gearOf(item, lookup);
 		if (weapon && item.inUse) out.attacks.push(withWeapon(item, weapon));
 	}
-	// ---- Spells: the ones that can be cast now, each once
+	// ---- Spells: cantrips, prepared and granted ones, each once
 
 	const ready = new Map<string, { spell: Entry; from: string; classId?: string }>();
 	const add = (spellId: string, from: string, classId?: string) => {

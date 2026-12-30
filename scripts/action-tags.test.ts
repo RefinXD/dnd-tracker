@@ -30,6 +30,7 @@ test('a damage cantrip from the open data', () => {
 	assert.deepEqual(cantripOf(spell({ ...damage('1d8', 'Psychic'), description: save + spell({}).description })), { dice: '1d8', type: 'psychic', roll: 'wis' });
 	assert.deepEqual(cantripOf(spell({ attack_type: 'ranged', ...damage('1d10', 'Force'), description: 'The spell creates two beams at level 5, three beams at level 11, and four beams at level 17.' })), { dice: '1d10', type: 'force', roll: 'attack', beams: true });
 	assert.equal(cantripOf(spell({})), undefined);
+	assert.deepEqual(cantripOf(spell({ index: 'sorcerous-burst', attack_type: 'ranged' })), { dice: '1d8', type: 'of a type you choose', roll: 'attack' });
 	assert.equal(cantripOf(spell({ level: 1, attack_type: 'ranged', ...damage('1d8') })), undefined);
 });
 
