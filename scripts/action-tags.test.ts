@@ -18,7 +18,6 @@ test('a tag has to agree with the text', () => {
 		"Wrong is tagged as a reaction, but its text doesn't say so.",
 		"Orc: Quick Feet is tagged as a reaction, but its text doesn't say so."
 	]);
-	assert.deepEqual(tagProblems(rows, { gone: [{ kind: 'action' }] }, ['good', 'wrong', 'species', 'lost']), ['There is no entry gone.', 'There is no entry lost.']);
 	assert.deepEqual(tagProblems(rows, { good: [{ kind: 'bonus' }] }, ['species']), ['Wrong mentions a bonus action or reaction, but has no tag.']);
 });
 

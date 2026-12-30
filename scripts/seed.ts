@@ -13,9 +13,10 @@ import { SRD_SOURCE } from '../src/lib/library/fields.ts';
 import type { EntryData } from '../src/lib/server/db/schema.ts';
 import { CLASSES, SKILLS, SUBCLASS_LEVEL } from '../src/lib/rules/data.ts';
 import type { Ability, Build, Entry, GrantedSpell, Scores } from '../src/lib/rules/types.ts';
+import { ACTION_TAGS, NO_ACTION, cantripOf, tagProblems } from './action-tags.ts';
 import { SRD_SPELL_TAGS } from './spell-tags.ts';
 import { CLASS_OPTIONS, FEAT_DATA, LINEAGE_DATA, SPECIES_DATA, SUBCLASS_DATA } from './srd-2024.ts';
-import { armorOf, isShield, weaponOf } from './srd-items.ts';
+import { armorOf, corrected, isShield, weaponOf } from './srd-items.ts';
 
 const CANDIDATE_BASES = [
 	process.env.SRD_BASE_URL,
@@ -126,7 +127,8 @@ async function srdRows(): Promise<Row[]> {
 		});
 	}
 	for (const s of subclasses) rows.push({ id: s.index, type: 'subclass', name: s.name, data: { classes: [s.class.index], ...SUBCLASS_DATA[s.index] }, description: text(s.description) });
-	for (const s of spells)
+	for (const s of spells) {
+		const cantrip = cantripOf(s);
 		rows.push({
 			id: s.index,
 			type: 'spell',
@@ -141,11 +143,13 @@ async function srdRows(): Promise<Row[]> {
 				duration: s.duration,
 				concentration: !!s.concentration,
 				ritual: !!s.ritual,
+				...(cantrip ? { cantrip } : {}),
 				...SRD_SPELL_TAGS.get(s.index)
 			},
 			description: text(s.description, s.higher_level && `At higher levels: ${s.higher_level}`)
 		});
-	rows.push(...classRows(classes, features), ...itemRows(equipment, magicItems), ...CLASS_OPTIONS.map((o): Row => ({ ...o, type: 'class-option' })));
+	}
+	rows.push(...classRows(classes, features), ...itemRows(equipment.map(corrected), magicItems), ...CLASS_OPTIONS.map((o): Row => ({ ...o, type: 'class-option' })));
 
 	// Rows are saved by id, so a repeated id would silently replace an entry.
 	const byId = new Map<string, Row>();
@@ -160,6 +164,12 @@ async function srdRows(): Promise<Row[]> {
 	if (wrong.length) throw new Error(`Always prepared spells that don't exist: ${wrong.join(', ')}.`);
 	const lost = [...Object.keys(SPECIES_DATA), ...Object.keys(LINEAGE_DATA), ...Object.keys(SUBCLASS_DATA), ...Object.keys(FEAT_DATA)].filter((id) => !byId.has(id));
 	if (lost.length) throw new Error(`scripts/srd-2024.ts names entries that don't exist: ${lost.join(', ')}.`);
+	const usable = rows.filter((r) => ['class-feature', 'subclass-feature', 'feat', 'species', 'lineage'].includes(r.type));
+	const lostActions = [...Object.keys(ACTION_TAGS), ...NO_ACTION].filter((id) => !usable.some((r) => r.id === id));
+	if (lostActions.length) throw new Error(`scripts/action-tags.ts names entries that don't exist: ${lostActions.join(', ')}.`);
+	for (const r of usable) if (ACTION_TAGS[r.id]) r.data.actions = ACTION_TAGS[r.id];
+	const doubts = tagProblems(usable);
+	if (doubts.length) console.warn(`Look at scripts/action-tags.ts again:\n${doubts.join('\n')}`);
 	const lostTags = [...SRD_SPELL_TAGS.keys()].filter((id) => byId.get(id)?.type !== 'spell');
 	if (lostTags.length) throw new Error(`scripts/spell-tags.ts names spells that don't exist: ${lostTags.join(', ')}.`);
 	const untagged = rows.filter((r) => r.type === 'spell' && !r.data.traits);
