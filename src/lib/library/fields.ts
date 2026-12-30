@@ -1,5 +1,5 @@
 // What each entry type is called and which fields it has. Shared by the form (browser) and its checks (server).
-import type { ArmorKind, Entry } from '../rules/types.ts';
+import type { ActionKind, ArmorKind, Entry } from '../rules/types.ts';
 
 export type EntryType = Entry['type'];
 
@@ -39,21 +39,22 @@ export type FieldGroup =
 	| 'caster'
 	| 'item' // category, cost, weight
 	| 'gear' // what it is as a weapon, armor or shield
+	| 'action' // how it's used on a turn
 	| 'magic' // rarity, attunement
 	| 'option'; // class option: its kind, what it needs, what the DM checks
 
 /** Types that can be added in the app. Classes come only from the seed: their mechanics are code (CLASSES). */
 export const FIELDS: Partial<Record<EntryType, FieldGroup[]>> = {
 	spell: ['spell'],
-	feat: ['featKind', 'prereq', 'abilities', 'feat-choices', 'spells', 'skillChoice', 'effects'],
+	feat: ['featKind', 'prereq', 'abilities', 'feat-choices', 'spells', 'skillChoice', 'effects', 'action'],
 	subclass: ['class', 'caster', 'spells', 'skillChoice', 'effects'],
-	'subclass-feature': ['parentSubclass', 'featureLevel'],
-	'class-feature': ['class', 'featureLevel'],
+	'subclass-feature': ['parentSubclass', 'featureLevel', 'action'],
+	'class-feature': ['class', 'featureLevel', 'action'],
 	'class-option': ['option'],
 	species: ['speed', 'originFeats', 'spells', 'skillChoice', 'effects'],
 	lineage: ['parentSpecies', 'spells', 'effects'],
 	background: ['background', 'skillChoice', 'effects'],
-	'magic-item': ['item', 'gear', 'magic', 'effects'],
+	'magic-item': ['item', 'gear', 'magic', 'effects', 'action'],
 	equipment: ['item', 'gear']
 };
 export const ADDABLE = Object.keys(FIELDS) as EntryType[];
@@ -69,6 +70,7 @@ export const SPELL_PICKS = ['1', '2', '3', '4', '5', '6', 'proficiency'];
 export const WEAPON_KINDS = { simple: 'Simple', martial: 'Martial' };
 export const WEAPON_PROPERTIES = ['ammunition', 'finesse', 'heavy', 'light', 'loading', 'reach', 'thrown', 'two-handed', 'versatile'];
 export const MASTERIES = ['Cleave', 'Graze', 'Nick', 'Push', 'Sap', 'Slow', 'Topple', 'Vex'];
+export const ACTION_KINDS: Record<ActionKind, string> = { action: 'Action', bonus: 'Bonus action', reaction: 'Reaction' };
 export const ARMOR_KINDS: Record<ArmorKind, string> = { light: 'Light armor', medium: 'Medium armor', heavy: 'Heavy armor', shield: 'Shields' };
 export const RARITIES = ['Common', 'Uncommon', 'Rare', 'Very Rare', 'Legendary', 'Artifact', 'Varies'];
 

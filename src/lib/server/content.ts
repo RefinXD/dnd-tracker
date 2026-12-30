@@ -23,9 +23,9 @@ export function loadContent(campaignId = CAMPAIGN_ID) {
 }
 
 const BUILDER_TYPES: Entry['type'][] = ['species', 'lineage', 'background', 'feat', 'spell', 'subclass', 'class-option', 'equipment', 'magic-item'];
-/** What an entry's own page shows and the rules don't read. A new field like that has to be added here to compile. */
-const SHOWN_ONLY: Record<Exclude<keyof EntryData, keyof Entry>, true> = {
-	castingTime: true, range: true, components: true, duration: true, concentration: true,
+/** What the builder doesn't need: what only an entry's own page shows, which has to be added here to compile, and what only `actionsFor` reads. */
+const SHOWN_ONLY: Record<Exclude<keyof EntryData, keyof Entry> | 'castingTime' | 'range' | 'cantrip' | 'actions', true> = {
+	castingTime: true, range: true, cantrip: true, actions: true, components: true, duration: true, concentration: true,
 	category: true, cost: true, weight: true, rarity: true, attunement: true
 };
 
