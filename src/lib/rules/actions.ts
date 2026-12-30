@@ -25,6 +25,7 @@ export interface Act {
 	from: string; // what gives it, by name
 	entryId?: string; // the entry whose text explains it
 	spellId?: string;
+	text?: string; // what it does, in one line
 }
 
 export interface Actions extends Record<ActionKind, Act[]> {
@@ -219,13 +220,14 @@ export function actionsFor(b: Worn, items: Item[] | null, sheet: Sheet, { lookup
 	const fistDice = best('1', martialArts, feats.has('Tavern Brawler') && '1d4', feats.has('Unarmed Fighting') && '1d6');
 	out.attacks.push({ name: 'Unarmed strike', hit: mods[fist] + proficiency, damage: `${plus(fistDice, mods[fist])} bludgeoning`, notes: moments(fist) });
 
-	// ---- Features, feats, traits and magic items
+	// ---- Features, feats, traits and items
 
 	const tagged = (e: Entry, from: string) => {
 		for (const a of e.actions ?? []) if ((a.level ?? 1) <= sheet.level) out[a.kind].push({ name: a.name ?? e.name, from, entryId: e.id });
 	};
 	for (const f of features) tagged(f, (f.parent ? lookup(f.parent)?.name : CLASSES[f.classes![0]]?.name) ?? '');
 	for (const e of new Set(entriesOf(b, lookup))) tagged(e, e.type === 'feat' ? 'Feat' : e.name);
-	for (const e of new Set((items ?? []).flatMap((i) => lookup(i.entryId ?? '') ?? []))) tagged(e, 'Magic item');
+	for (const e of new Set((items ?? []).flatMap((i) => lookup(i.entryId ?? '') ?? [])))
+		for (const { kind, name, text } of e.actions ?? []) out[kind].push({ name: name ?? e.name, from: name ? e.name : e.type === 'magic-item' ? 'Magic item' : 'Equipment', entryId: e.id, ...(text && { text }) });
 	return out;
 }

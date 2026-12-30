@@ -1,8 +1,9 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { ABILITIES, ABILITY_NAMES, CLASSES, MAGIC_INITIATE, MAGIC_INITIATE_LISTS, PICK_GROUPS, SKILLS } from '#lib/rules/data.ts';
-	import { ACTION_KINDS, ARMOR_KINDS, FEAT_KINDS, FIELDS, MASTERIES, OPTION_CLASS, RARITIES, SCHOOLS, SPELL_PICKS, WEAPON_KINDS, WEAPON_PROPERTIES, skillName, spellLevel, type EntryType, type FormValues } from './fields.ts';
+	import { ACTION_KINDS, ARMOR_KINDS, FEAT_KINDS, FIELDS, MASTERIES, OPTION_CLASS, RARITIES, SCHOOLS, SPELL_PICKS, WEAPON_KINDS, WEAPON_PROPERTIES, isItem, skillName, spellLevel, type EntryType, type FormValues } from './fields.ts';
 
+	import ItemActions from './ItemActions.svelte';
 	import { DAMAGE_TYPES, TRAITS } from './spells.ts';
 
 	interface Pick {
@@ -21,14 +22,16 @@
 		classOptions: Pick[];
 		sources: string[];
 		dm: boolean;
-		/** SRD entry: only the summary, link and homebrew tick can change. */
+		/** SRD entry: only the summary, link and homebrew tick can change, and what an item does. */
 		locked?: boolean;
+		/** A locked item whose actions the DM changed: they can go back to the original. */
+		changed?: boolean;
 		submit: string;
 		cancel: string;
 	}
-	let { type, values, problems = [], species, originFeats, subclasses, classOptions, sources, dm, locked = false, submit, cancel }: Props = $props();
+	let { type, values, problems = [], species, originFeats, subclasses, classOptions, sources, dm, locked = false, changed = false, submit, cancel }: Props = $props();
 
-	const groups = $derived(locked ? [] : (FIELDS[type] ?? []));
+	const groups = $derived(locked ? (isItem(type) ? (['itemActions'] as const) : []) : (FIELDS[type] ?? []));
 	const v = (name: string) => values[name]?.[0] ?? '';
 	const has = (name: string, value: string) => (values[name] ?? []).includes(value);
 	const featOptions = $derived(originFeats.flatMap((f) => (f.id === MAGIC_INITIATE ? MAGIC_INITIATE_LISTS.map((l) => ({ id: `${f.id}:${l}`, name: `${f.name} (${CLASSES[l].name})` })) : [f])));
@@ -241,6 +244,9 @@
 		{:else if g === 'action'}
 			{@render select('actionKind', 'On a turn, using it takes', Object.entries(ACTION_KINDS).map(([id, name]) => ({ id, name })), 'Nothing, or it depends')}
 			<p class="mut small">Characters who have it see it under Actions on their sheet.</p>
+		{:else if g === 'itemActions'}
+			{#key values}<ItemActions {values} />{/key}
+			{#if changed}<p class="mut small">These actions are your own. An update of the free rules leaves them alone.</p>{/if}
 		{:else if g === 'magic'}
 			{@render select('rarity', 'Rarity', RARITIES.map((r) => ({ id: r, name: r })))}
 			{@render tick('attunement', 'Requires attunement')}
@@ -291,6 +297,8 @@
 	<div class="end">
 		<button class="primary">{submit}</button>
 		<a href={cancel}>Cancel</a>
+		<!-- After Save: Enter in a field uses the form's first button. -->
+		{#if changed}<button name="original" value="on">Use the original actions</button>{/if}
 	</div>
 </form>
 
@@ -308,5 +316,5 @@
 	legend { font-weight: 500; padding: 0 4px; }
 	summary { font-weight: 500; cursor: pointer; }
 	.bad { margin: 0; padding-left: 20px; }
-	.end { display: flex; gap: 16px; align-items: center; }
+	.end { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
 </style>

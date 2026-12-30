@@ -671,7 +671,7 @@ EVERYONE: { name: string; text: string }[]; // Attack, Dash, Disengage, Dodge, H
 
 **You can see:** the actions of what a character carries, such as throwing a Staff of the Python or drinking a potion. The DM can set the actions of any item.
 
-**Files:** Create `scripts/{item-actions,item-actions.test}.ts`. Modify `src/lib/rules/{types,actions,actions.test}.ts`, `src/lib/server/db/schema.ts` (a type only, no migration), `src/lib/server/content.ts`, `src/lib/server/library/{core,store,library.test}.ts`, `src/lib/library/{fields,describe,describe.test}.ts`, `src/lib/library/EntryForm.svelte`, `src/routes/library/[id]/edit/{+page.server.ts,+page.svelte}`, `src/lib/server/describe-build.ts`, `src/lib/characters/ActionList.svelte`, `scripts/seed.ts`
+**Files:** Create `scripts/{item-actions,item-actions.test}.ts`, `src/lib/library/ItemActions.svelte`. Modify `src/lib/rules/{types,actions,actions.test}.ts`, `src/lib/server/db/schema.ts` (a type only, no migration), `src/lib/server/content.ts`, `src/lib/server/library/{core,store,library.test}.ts`, `src/lib/library/{fields,describe,describe.test}.ts`, `src/lib/library/{EntryForm,EntryBody}.svelte`, `src/routes/library/[id]/edit/{+page.server.ts,+page.svelte}`, `src/lib/server/describe-build.ts`, `src/lib/characters/ActionList.svelte`, `scripts/seed.ts`
 
 **Consumes:** `actionsFor`, `ActionTag`, `tagProblems`.
 **Produces:**
@@ -688,6 +688,7 @@ toEntry(row): actions = data.ownActions ?? data.actions; // `ownActions` never r
 MAX_ACTIONS = 6;
 parseItemActions(form: FormValues): { ok: true; value: ActionTag[] } | { ok: false; problems: string[] }; // fields `action.<0-5>.name`, `.kind`, `.text`
 // library/store.ts
+saveSrd(campaignId: string, rows: SrdRow[]): void; // the seed's upsert, which keeps `ownActions`
 setItemActions(campaignId: string, id: string, actions: ActionTag[] | null): boolean; // free rules' equipment and magic items only; null: back to the original
 // scripts/item-actions.ts
 ITEM_ACTIONS: Record<string, ActionTag[]>; NO_ITEM_ACTION: string[]; UNSAID: string[]; // by entry id
@@ -711,7 +712,7 @@ ITEM_ACTIONS: Record<string, ActionTag[]>; NO_ITEM_ACTION: string[]; UNSAID: str
 | The seed runs again after the DM set actions, and after the DM set none | the DM's list stays; everything else is updated |
 | `builderEntries` | has neither `actions` nor `ownActions` |
 
-- [ ] **Data.** `scripts/item-actions.ts` tags what the carrier does on a turn, with a text in our own words. In the open data 113 of 262 magic items and 24 of 182 pieces of gear say it: Magic, Utilize or Bonus Action, Reaction, or an attack they replace ("replaces one attack", as with Breath Weapon). Another 57 magic items don't: 18 potions, which take a bonus action by the general rule, and 39 that mention casting a spell. Those with an action go on `UNSAID` by name. What another creature does, such as breaking free, isn't tagged. Each item that mentions a kind is tagged or on `NO_ITEM_ACTION`. The seed stops if a name doesn't exist, and warns when a tag doesn't agree with the text, as for features.
+- [ ] **Data.** `scripts/item-actions.ts` tags what the carrier does on a turn, with a text in our own words. In the open data 113 of 262 magic items and 24 of 182 pieces of gear say it: Magic, Utilize or Bonus Action, Reaction, or an attack they replace ("replaces one attack", as with Breath Weapon). Another 57 magic items don't: 18 potions, which take a bonus action by the general rule, and 39 that mention casting a spell. Those with an action go on `UNSAID` by name. What another creature does, such as breaking free, isn't tagged. Each item that mentions a kind is tagged or on `NO_ITEM_ACTION`. The seed stops if a name doesn't exist. It warns when a tag doesn't agree with the text, when "Cast …" doesn't match that spell's casting time, and when a number in our line isn't in the text. Result: 179 items with 231 actions. Left out: seven items named in `NO_ITEM_ACTION`, and spells that take minutes, as with a Crystal Ball.
 - [ ] **Library form.** For equipment and magic items the single choice becomes rows: kind, name, text, **Add an action** and **Remove**, and it works without JavaScript with the empty rows in view. On an entry from the free rules the DM can change these rows, the summary and the link. **Use the original actions** shows only when the DM's list is there. Features and feats keep their single choice.
 - [ ] **Sheet.** Under Actions: the action's name, the item's name and the text. The page of the item in the library lists its actions too.
 - [ ] **Live.** On a copy, after the seed: `sheet`, `review` and `versionOf` are the same for all seven characters, and only action lists of items changed. Go through every item they carry and compare its actions with its text. Report counts, not names. Then as the DM: change the Staff of the Python, see it on the sheet of a test character, run the seed again, still there, bring the original back. As a player: no way to change it. 375 and 1280 pixels, light and dark, with the keyboard, no console errors.

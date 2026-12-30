@@ -8,12 +8,12 @@
 import { and, eq, inArray } from 'drizzle-orm';
 import { db, schema } from '../src/lib/server/db/index.ts';
 import { CAMPAIGN_ID } from '../src/lib/server/content.ts';
-import { usesOf } from '../src/lib/server/library/store.ts';
-import { SRD_SOURCE } from '../src/lib/library/fields.ts';
+import { saveSrd, usesOf } from '../src/lib/server/library/store.ts';
 import type { EntryData } from '../src/lib/server/db/schema.ts';
 import { CLASSES, SKILLS, SUBCLASS_LEVEL } from '../src/lib/rules/data.ts';
 import type { Ability, Build, Entry, GrantedSpell, Scores } from '../src/lib/rules/types.ts';
 import { ACTION_TAGS, NO_ACTION, cantripOf, tagProblems } from './action-tags.ts';
+import { ITEM_ACTIONS, NO_ITEM_ACTION, UNSAID, itemTagProblems } from './item-actions.ts';
 import { SRD_SPELL_TAGS } from './spell-tags.ts';
 import { CLASS_OPTIONS, FEAT_DATA, LINEAGE_DATA, SPECIES_DATA, SUBCLASS_DATA } from './srd-2024.ts';
 import { armorOf, corrected, isShield, weaponOf } from './srd-items.ts';
@@ -171,6 +171,12 @@ async function srdRows(): Promise<Row[]> {
 	for (const r of usable) if (ACTION_TAGS[r.id]) r.data.actions = ACTION_TAGS[r.id];
 	const doubts = tagProblems(usable);
 	if (doubts.length) console.warn(`Look at scripts/action-tags.ts again:\n${doubts.join('\n')}`);
+	const items = rows.filter((r) => r.type === 'equipment' || r.type === 'magic-item');
+	const lostItems = [...Object.keys(ITEM_ACTIONS), ...NO_ITEM_ACTION, ...UNSAID].filter((id) => !items.some((r) => r.id === id));
+	if (lostItems.length) throw new Error(`scripts/item-actions.ts names items that don't exist: ${lostItems.join(', ')}.`);
+	for (const r of items) if (ITEM_ACTIONS[r.id]) r.data.actions = ITEM_ACTIONS[r.id];
+	const itemDoubts = itemTagProblems(items, new Map(rows.filter((r) => r.type === 'spell').map((r) => [r.name, r.data.castingTime ?? ''])));
+	if (itemDoubts.length) console.warn(`Look at scripts/item-actions.ts again:\n${itemDoubts.join('\n')}`);
 	const lostTags = [...SRD_SPELL_TAGS.keys()].filter((id) => byId.get(id)?.type !== 'spell');
 	if (lostTags.length) throw new Error(`scripts/spell-tags.ts names spells that don't exist: ${lostTags.join(', ')}.`);
 	const untagged = rows.filter((r) => r.type === 'spell' && !r.data.traits);
@@ -330,14 +336,8 @@ async function main() {
 		.run();
 
 	const rows = await srdRows();
-	const removed = db.transaction((tx) => {
-		for (const r of rows) {
-			const values = { ...r, campaignId: CAMPAIGN_ID, source: SRD_SOURCE, srd: true, status: 'approved' as const };
-			tx.insert(schema.entries)
-				.values(values)
-				.onConflictDoUpdate({ target: schema.entries.id, set: { name: r.name, type: r.type, source: SRD_SOURCE, data: r.data, description: r.description } })
-				.run();
-		}
+	const removed = db.transaction(() => {
+		saveSrd(CAMPAIGN_ID, rows);
 		return removeOld(new Set(rows.map((r) => r.id)));
 	});
 	if (removed) console.log(`Removed ${removed} SRD entries that are no longer in the data.`);

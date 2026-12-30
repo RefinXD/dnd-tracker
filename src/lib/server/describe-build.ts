@@ -1,6 +1,7 @@
 // A build in words, for the character page: names instead of ids, and choices grouped the way a player reads them.
 import { ABILITIES, ABILITY_NAMES, CLASSES, OPPORTUNITY_ATTACK, PICK_GROUPS, actionsFor, gearOf, grantedSpells, trainedArmor, wear, type Act, type Sheet } from '#lib/rules/index.ts';
 import { partOf } from '#lib/library/describe.ts';
+import { isItem } from '#lib/library/fields.ts';
 import type { Build, FeatPick, Item, Lookup } from '#lib/rules/types.ts';
 import type { loadContent } from './content.ts';
 
@@ -85,7 +86,9 @@ export function describeActions(b: Build, items: Item[] | null, sheet: Sheet, { 
 		acts.map((a) => {
 			const r = a.entryId ? row(a.entryId) : undefined;
 			const text = r?.description ? partOf(r.description, a.name) : a.name === OPPORTUNITY_ATTACK.name ? OPPORTUNITY_ATTACK.text : null;
-			return { ...a, about: a.spellId ? null : { summary: r?.summary ?? null, description: text, srd: !!r?.srd, wikidotUrl: r?.wikidotUrl ?? null, facts: [] } };
+			// "Drink it" needs the name of the item with it.
+			const item = r && isItem(r.type) && a.name !== r.name ? r.name : null;
+			return { ...a, item, about: a.spellId ? null : { summary: r?.summary ?? null, description: text, srd: !!r?.srd, wikidotUrl: r?.wikidotUrl ?? null, facts: [] } };
 		});
 	return { times, attacks, action: explained(action), bonus: explained(bonus), reaction: explained(reaction) };
 }

@@ -39,7 +39,8 @@ export type FieldGroup =
 	| 'caster'
 	| 'item' // category, cost, weight
 	| 'gear' // what it is as a weapon, armor or shield
-	| 'action' // how it's used on a turn
+	| 'action' // the kind of action it takes on a turn
+	| 'itemActions' // the same for an item, which can have several
 	| 'magic' // rarity, attunement
 	| 'option'; // class option: its kind, what it needs, what the DM checks
 
@@ -54,9 +55,11 @@ export const FIELDS: Partial<Record<EntryType, FieldGroup[]>> = {
 	species: ['speed', 'originFeats', 'spells', 'skillChoice', 'effects'],
 	lineage: ['parentSpecies', 'spells', 'effects'],
 	background: ['background', 'skillChoice', 'effects'],
-	'magic-item': ['item', 'gear', 'magic', 'effects', 'action'],
-	equipment: ['item', 'gear']
+	'magic-item': ['item', 'gear', 'magic', 'effects', 'itemActions'],
+	equipment: ['item', 'gear', 'itemActions']
 };
+export const MAX_ACTIONS = 6; // of one item
+export const isItem = (type: EntryType) => type === 'equipment' || type === 'magic-item';
 export const ADDABLE = Object.keys(FIELDS) as EntryType[];
 
 export const SCHOOLS = ['Abjuration', 'Conjuration', 'Divination', 'Enchantment', 'Evocation', 'Illusion', 'Necromancy', 'Transmutation'];

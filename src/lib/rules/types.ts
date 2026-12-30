@@ -66,6 +66,7 @@ export interface ActionTag {
 	kind: ActionKind;
 	name?: string; // when it isn't the entry's own
 	level?: number; // species: the character level it comes at
+	text?: string; // items: what it does, in one line of our own
 }
 
 /** A cantrip that deals damage, with its dice at level 1. */

@@ -88,6 +88,8 @@ export type EntryData = Omit<Entry, 'id' | 'type' | 'name'> & {
 	weight?: string;
 	rarity?: string;
 	attunement?: boolean;
+	// The DM's own list for an item from the free rules. It takes the place of `actions`, also when it's empty
+	ownActions?: Entry['actions'];
 };
 
 export const entries = sqliteTable(
