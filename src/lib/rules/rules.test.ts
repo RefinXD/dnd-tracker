@@ -1,7 +1,7 @@
 // Run with: npm run test:rules  (node --test --experimental-strip-types)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { canMaster, checkBuild, computeSheet, grantedSpells, optionKey, problems, toSettle } from './index.ts';
+import { canMaster, checkBuild, computeSheet, grantedSpells, makeLookup, optionKey, problems, skillPicks, toSettle } from './index.ts';
 import { entries, initiate, lookup, paladin, picks, s, wizard } from './fixtures.ts';
 import type { Build, Entry, FeatPick, Issue, Scores, SpellPick } from './types.ts';
 
@@ -455,4 +455,199 @@ test('proficiency prerequisites are warnings, not problems', () => {
 	const issues = checkBuild(b, (id) => (id === 'ham' ? extra : lookup(id))).filter((i) => i.code.startsWith('feat'));
 	assert.deepEqual(codes(issues), ['feat-prereq-confirm']);
 	assert.deepEqual(problems(issues), []);
+});
+
+// ---- What the DM is told, and what an allowance covers
+
+const messages = (b: Build, code: string) => check(b).filter((i) => i.code === code).map((i) => i.message);
+
+test('a feat without a place still shows what else is wrong with it', () => {
+	const at3 = (featId: string, asi?: Partial<Scores>) => wizard({ feats: [...wizard().feats, { featId, from: 'level', classId: 'wizard', classLevel: 3, asi }] });
+	assert.deepEqual(codes(problems(check(at3('grappler', { dex: 1 })))), ['choice-level', 'feat-prereq']); // character level 4
+	assert.deepEqual(codes(problems(check(at3('resilient', { cha: 2, str: 2 })))), ['choice-level', 'half-feat']);
+	const style: FeatPick = { featId: 'resilient', from: 'fighting-style', classId: 'wizard', asi: { int: 2 } };
+	assert.deepEqual(codes(problems(check(wizard({ feats: [...wizard().feats, style] })))), ['feat-kind', 'fighting-style', 'half-feat']);
+	const own = { ...wizard(), feats: [...wizard().feats, { ...style, featId: 'defense', asi: undefined }] };
+	assert.deepEqual(codes(problems(check(own))), ['fighting-style'], 'one problem, not one for the place and one for the feat');
+});
+
+test('a Fighting Style feat as a level feat needs the Fighting Style feature', () => {
+	assert.deepEqual(messages(wizard4([at4('defense')]), 'feat-prereq'), ['Defense: needs the Fighting Style feature']);
+	const fighter: FeatPick = { ...at4('defense'), classId: 'fighter' };
+	const styled = (level: number, more: Build['classes'] = []) => paladin({ classes: [{ classId: 'fighter', level }, ...more], feats: [{ featId: 'alert', from: 'background' }, fighter] });
+	assert.deepEqual(messages(styled(4), 'feat-prereq'), []);
+	const rogue = (classId: string, level: number) => paladin({ classes: [{ classId: 'rogue', level: 4 }, { classId, level }], feats: [{ ...fighter, classId: 'rogue' }] });
+	assert.equal(messages(rogue('ranger', 1), 'feat-prereq').length, 1); // a ranger gets it at level 2
+	assert.equal(messages(rogue('ranger', 2), 'feat-prereq').length, 0);
+});
+
+test('a problem that grows or changes reads differently, so what the DM allowed ends', () => {
+	const point = (str: number, over: Partial<Build> = {}) => wizard({ baseScores: s(str, 14, 14, 15, 12, 8), ...over });
+	const own = wizard().spells.filter((p) => p.classId);
+	const initiated = (...ids: string[]) => wizard({ spells: [...own, ...initiate('wizard', ...ids)] });
+	const place = (featId: string) => wizard({ feats: [...wizard().feats, { featId, from: 'level', classId: 'wizard', classLevel: 3 }] });
+	const style = (featId: string) => wizard({ feats: [...wizard().feats, { featId, from: 'fighting-style', classId: 'wizard' }] });
+	const human = (...ids: string[]) => wizard({ speciesId: 'human', feats: [...wizard().feats, ...ids.map((featId): FeatPick => ({ featId, from: 'species' }))] });
+	const included = (...v: Parameters<typeof s>) => wizard({ baseScores: s(...v), backgroundBonuses: {}, bonusesIncluded: true });
+	const twoClasses = (int: number) => wizard({ abilityMethod: 'manual', baseScores: s(8, 14, 14, int, 12, 8), backgroundBonuses: { con: 2, wis: 1 }, classes: [...wizard().classes, { classId: 'fighter', level: 1 }] });
+	const blade = (level: number) => paladin({ classes: [{ classId: 'warlock', level }], options: [{ classId: 'warlock', group: 'invocation', name: 'Thirsting Blade' }] });
+	const named = (group: string, ...names: string[]) => paladin({ options: names.map((name) => ({ classId: 'paladin', group, name })) });
+	const cases: [string, RegExp, Build, Build][] = [
+		['point-buy-range', /^Strength must be 8 to 15 before bonuses, not 16\.$/, point(16), point(18)],
+		['rolled-range', /^Strength must be 3 to 18 before bonuses, not 19\.$/, point(19, { abilityMethod: 'rolled' }), point(20, { abilityMethod: 'rolled' })],
+		['standard-array', /once each, not 15, 14, 14, 12, 8 and 8\.$/, point(8, { abilityMethod: 'standard-array' }), point(18, { abilityMethod: 'standard-array' })],
+		['point-buy-range', /8, 16, 14, 15, 12 and 8/, included(8, 16, 14, 15, 12, 8), included(8, 18, 14, 15, 12, 8)],
+		['background-bonuses', /not \+2 Intelligence and \+2 Wisdom\.$/, wizard({ backgroundBonuses: { int: 2, wis: 2 } }), wizard({ backgroundBonuses: { con: 2, int: 2, wis: 2 } })],
+		['asi-shape', /not \+1 Dexterity, \+1 Constitution and \+1 Intelligence\.$/, wizard4([at4('ability-score-improvement', { dex: 1, con: 1, int: 1 })]), wizard4([at4('ability-score-improvement', { dex: 2, con: 2, int: 2 })])],
+		['half-feat', /not \+2 Dexterity\.$/, wizard4([at4('grappler', { dex: 2 })]), wizard4([at4('grappler', { str: 2, dex: 2 })])],
+		['half-feat', /not \+1 Intelligence\.$/, wizard4([at4('keen-mind', { int: 1 })]), wizard4([at4('keen-mind', { int: 2 })])],
+		['half-feat', /not \+1 Intelligence\.$/, wizard4([at4('alert', { int: 1 })]), wizard4([at4('alert', { int: 2 })])],
+		['choice-level', /no place for Alert\.$/, place('alert'), place('resilient')],
+		['fighting-style', /to spend on Defense\.$/, style('defense'), style('alert')],
+		['feat-count', /not 2: Alert and Skilled\.$/, human('alert', 'skilled'), human('alert', 'resilient')],
+		['feat-count', /^Orc gives no feat, not 1: Alert\.$/, wizard({ feats: [...wizard().feats, { featId: 'alert', from: 'species' }] }), wizard({ feats: [...wizard().feats, { featId: 'skilled', from: 'species' }] })],
+		['feat-count', /not 2: Magic Initiate \(Wizard\) and Alert\.$/, wizard({ feats: [...wizard().feats, { featId: 'alert', from: 'background' }] }), wizard({ feats: [...wizard().feats, { featId: 'skilled', from: 'background' }] })],
+		['background-feat', /not Alert\.$/, wizard({ feats: [{ featId: 'alert', from: 'background' }] }), wizard({ feats: [{ featId: 'skilled', from: 'background' }] })],
+		['asi-duplicate', /not 2: Resilient and Alert\.$/, wizard4([at4('resilient'), at4('alert')]), wizard4([at4('resilient'), at4('skilled')])],
+		['feat-spells', /not 3 cantrips and 1 level 1 spell\.$/, initiated('c4', 'c5', 'c6', 'w12'), initiated('c1', 'c4', 'c5', 'c6', 'w12')],
+		['feat-prereq', /needs Strength 13 or Dexterity 13, not 8 and 12$/, wizard4([at4('grappler')], { baseScores: s(8, 12, 14, 15, 12, 8) }), wizard4([at4('grappler')], { baseScores: s(8, 8, 14, 15, 12, 8) })],
+		['feat-prereq', /needs character level 19, not 4$/, wizard4([at4('boon')]), wizard({ feats: [...wizard().feats, { ...at4('boon'), classLevel: 3 }] })],
+		['multiclass-prereq', /needs Intelligence 13, not 12\.$/, twoClasses(12), twoClasses(8)],
+		['subclass-early', /Evoker/, wizard({ classes: [{ classId: 'wizard', level: 2, subclassId: 'evoker' }] }), wizard({ classes: [{ classId: 'wizard', level: 2, subclassId: 'fiend' }] })],
+		['not-a-caster', /cast spells, such as w1\.$/, paladin({ classes: [{ classId: 'fighter', level: 3 }], spells: picks('fighter', 'w1') }), paladin({ classes: [{ classId: 'fighter', level: 3 }], spells: picks('fighter', 'fireball') })],
+		['option-level', /needs Warlock level 5, not 4\.$/, blade(4), blade(2)],
+		['option-repeat', /picked 2 times\.$/, named('weapon-mastery', 'Javelin', 'Javelin'), named('weapon-mastery', 'Javelin', 'Javelin', 'Javelin')],
+		['feat-mastery', /not Longsword\.$/, wizard4([at4('grappler', { dex: 1 }, { mastery: 'Longsword' })]), wizard4([at4('grappler', { dex: 1 }, { mastery: 'Rapier' })])],
+		['feat-skill', /not Stealth\.$/, wizard4([at4('grappler', { dex: 1 }, { skill: 'stealth' })]), wizard4([at4('grappler', { dex: 1 }, { skill: 'arcana' })])],
+		['duplicate-class', /Wizard is listed 2 times/, wizard({ classes: [...wizard().classes, ...wizard().classes] }), wizard({ classes: [...wizard().classes, ...wizard().classes, ...wizard().classes] })]
+	];
+	for (const [code, reads, small, big] of cases) {
+		const [was, is] = [messages(small, code), messages(big, code)];
+		assert.match(was[0] ?? 'nothing', reads, code);
+		assert.ok(is.length && !is.includes(was[0]), `${code}: ${is}`);
+	}
+	const off = (...ids: string[]) => checkBuild(wizard({ classes: ids.map((classId) => ({ classId, level: 1 })) }), lookup, { multiclassing: false }).find((i) => i.code === 'multiclass-off')!.message;
+	assert.notEqual(off('wizard', 'fighter'), off('wizard', 'fighter', 'rogue'));
+});
+
+test('one allowance covers one problem, also when two read the same', () => {
+	const wrong = { ...at4('ability-score-improvement', { int: 1, wis: 1, con: 1 }) };
+	const b = wizard({ abilityMethod: 'manual', baseScores: s(8, 10, 10, 10, 10, 8), classes: [{ classId: 'wizard', level: 8, subclassId: 'evoker' }], feats: [...wizard().feats, wrong, { ...wrong, classLevel: 8 }] });
+	const [first, second] = check(b).filter((i) => i.code === 'asi-shape');
+	assert.equal(first.message, second.message);
+	const ok = (...reasons: string[]) => check({ ...b, allowed: reasons.map((reason) => ({ code: 'asi-shape', message: first.message, reason })) }).filter((i) => i.code === 'asi-shape').map((i) => i.allowed);
+	assert.deepEqual(ok('Once'), ['Once', undefined]);
+	assert.deepEqual(ok('Once', 'Twice'), ['Once', 'Twice']);
+});
+
+test('a spell from a feat or a species the character does not have is a problem', () => {
+	const from = (grantedBy: string, over: Partial<Build> = {}) => messages(wizard({ ...over, spells: [...wizard().spells, { spellId: 'charm', grantedBy, prepared: true }] }), 'spell-source');
+	assert.deepEqual(from('fey-touched'), ["charm comes from Fey Touched, which this character doesn't have."]);
+	assert.deepEqual(from('high-elf'), ["charm comes from High Elf, which this character doesn't have."]);
+	assert.deepEqual(from('magic-initiate:cleric'), ["charm comes from Magic Initiate (Cleric), which this character doesn't have."]);
+	assert.deepEqual(from('magic-initiate'), ["charm comes from Magic Initiate without a spell list, which this character doesn't have."]);
+	assert.equal(from('magic-initiate', { feats: [{ featId: 'magic-initiate', from: 'background' }] }).length, 1);
+	assert.deepEqual(from('high-elf', { speciesId: 'elf', lineageId: 'high-elf' }), []);
+	for (const name of ['Pact of the Tome', 'A boon']) assert.deepEqual(from(name), [], name); // the app doesn't know what gives these
+});
+
+// ---- Scores past 20, and what comes first
+
+const boonAt = (classId: string, classLevel: number, asi: Partial<Scores>): FeatPick => ({ featId: 'boon', from: 'level', classId, classLevel, asi });
+const asiAt = (classId: string, classLevel: number, asi: Partial<Scores>): FeatPick => ({ featId: 'ability-score-improvement', from: 'level', classId, classLevel, asi });
+
+test('an epic boon lifts the limit for its own +1 only', () => {
+	const caps = (int: number, ...feats: FeatPick[]) => messages(wizard({ abilityMethod: 'manual', baseScores: s(8, 14, 14, int, 12, 8), classes: [{ classId: 'wizard', level: 19, subclassId: 'evoker' }], feats: [...wizard().feats, ...feats] }), 'score-cap');
+	const boon = boonAt('wizard', 19, { int: 1 });
+	assert.deepEqual(caps(18, boon), []); // 20, and the boon makes it 21
+	assert.deepEqual(caps(16, asiAt('wizard', 4, { int: 2 }), boon), []);
+	assert.deepEqual(caps(18, asiAt('wizard', 4, { int: 2 }), boon), ['Intelligence is 22 without its epic boon; other increases cannot raise it above 20.']);
+	assert.deepEqual(caps(18, asiAt('wizard', 4, { int: 2 })), ['Intelligence is 22; increases cannot raise it above 20.']);
+	assert.deepEqual(caps(18, boon, boonAt('wizard', 16, { int: 1 })), []);
+	assert.equal(caps(30, boon)[0], 'Intelligence is 32 without its epic boon; other increases cannot raise it above 20.');
+});
+
+test('a feat is taken before the later raises and levels of its own class', () => {
+	const needs = (classes: Build['classes'], feats: FeatPick[], scores = s(11, 11, 14, 15, 12, 8)) => messages(wizard({ abilityMethod: 'manual', baseScores: scores, classes, feats }), 'feat-prereq');
+	const grappler = { ...at4('grappler', { str: 1 }) };
+	const wizard8: Build['classes'] = [{ classId: 'wizard', level: 8, subclassId: 'evoker' }];
+	assert.deepEqual(needs(wizard8, [grappler, asiAt('wizard', 8, { str: 2 })]), ['Grappler: needs Strength 13 or Dexterity 13, not 11 and 11']);
+	assert.deepEqual(needs(wizard8, [asiAt('wizard', 4, { str: 2 }), { ...grappler, classLevel: 8 }]), []);
+	const both: Build['classes'] = [{ classId: 'wizard', level: 4, subclassId: 'evoker' }, { classId: 'fighter', level: 8 }];
+	assert.deepEqual(needs(both, [grappler, asiAt('fighter', 8, { str: 2 })]), []); // nobody knows which came first
+	const wizard19: Build['classes'] = [{ classId: 'wizard', level: 19, subclassId: 'evoker' }];
+	assert.deepEqual(needs(wizard19, [boonAt('wizard', 16, { int: 1 })]), ['Boon of Fate: needs character level 19, not 16']);
+	assert.deepEqual(needs(wizard19, [boonAt('wizard', 19, { int: 1 })]), []);
+	assert.deepEqual(needs([{ classId: 'rogue', level: 8 }, { classId: 'fighter', level: 12 }], [boonAt('fighter', 12, { int: 1 })]), []); // the last fighter level can be level 20
+	const barbarian: Build['classes'] = [{ classId: 'barbarian', level: 20 }];
+	assert.equal(needs(barbarian, [{ ...grappler, classId: 'barbarian' }]).length, 1); // Primal Champion comes at level 20
+});
+
+// ---- What a class gives at higher levels
+
+const champion: Entry = { id: 'champion', type: 'subclass', name: 'Champion', classes: ['fighter'] };
+const archery: Entry = { id: 'archery', type: 'feat', name: 'Archery', featKind: 'fighting-style' };
+const withChampion = makeLookup([...entries, champion, archery]);
+
+test('a barbarian picks one more skill at level 3', () => {
+	const barbarian = (level: number, ...skills: string[]) => codes(check(paladin({ classes: [{ classId: 'barbarian', level }], options: [], spells: [], skills })).filter((i) => i.code.startsWith('skill')));
+	assert.deepEqual(barbarian(2, 'athletics', 'nature'), []);
+	assert.deepEqual(barbarian(2, 'athletics', 'nature', 'survival'), ['skill-source']);
+	assert.deepEqual(barbarian(3, 'athletics', 'nature'), ['skill-missing']);
+	assert.deepEqual(barbarian(3, 'athletics', 'nature', 'survival'), []);
+	assert.deepEqual(barbarian(3, 'athletics', 'nature', 'arcana'), ['skill-missing', 'skill-source']);
+});
+
+test('a Champion gets a second Fighting Style at level 7', () => {
+	const styles = (level: number, subclassId: string, ...ids: string[]) => {
+		const feats = ids.map((featId): FeatPick => ({ featId, from: 'fighting-style', classId: 'fighter' }));
+		return checkBuild(paladin({ classes: [{ classId: 'fighter', level, subclassId }], feats }), withChampion).filter((i) => i.code === 'fighting-style').map((i) => i.message);
+	};
+	assert.deepEqual(styles(7, 'champion', 'defense', 'archery'), []);
+	assert.deepEqual(styles(7, 'champion', 'defense'), ['Choose 1 Fighting Style feat for Fighter.']);
+	assert.deepEqual(styles(7, 'champion'), ['Choose 2 Fighting Style feats for Fighter.']);
+	assert.deepEqual(styles(7, 'eldritch-knight', 'defense'), []);
+	for (const [level, subclassId] of [[6, 'champion'], [7, 'eldritch-knight']] as const) assert.match(styles(level, subclassId, 'defense', 'archery').join(), /no Fighting Style to spend on Archery/);
+});
+
+test('spells that a warlock and a bard always have at higher levels', () => {
+	const given = (classId: string, level: number) => grantedSpells(paladin({ classes: [{ classId, level }] }), lookup).map((g) => g.spellId);
+	assert.deepEqual([given('warlock', 8), given('warlock', 9)], [[], ['contact-other-plane']]);
+	assert.deepEqual([given('bard', 19), given('bard', 20)], [[], ['power-word-heal', 'power-word-kill']]);
+});
+
+test('level 20 raises scores past 20, to at most 25', () => {
+	const sheet = (classId: string, level: number, scores: Scores, feats: FeatPick[] = []) => {
+		const b = paladin({ backgroundBonuses: {}, baseScores: scores, classes: [{ classId, level }], feats, spells: [], options: [] });
+		return { ...computeSheet(b, lookup), capped: messages(b, 'score-cap') };
+	};
+	const [at19, at20] = [19, 20].map((level) => sheet('barbarian', level, s(20, 14, 16, 8, 10, 8)));
+	assert.deepEqual([at19.scores.str, at19.scores.con, at20.scores.str, at20.scores.con, at20.scores.dex], [20, 16, 24, 20, 14]);
+	assert.equal(at20.hp, at19.hp + 7 + 5 + 19 * 2); // a level with Constitution +5, and +2 more on the 19 before it
+	assert.deepEqual(at20.capped, []);
+	const boon = sheet('barbarian', 20, s(20, 14, 16, 8, 10, 8), [boonAt('barbarian', 19, { str: 1 }), boonAt('barbarian', 16, { str: 1 })]);
+	assert.deepEqual([boon.scores.str, boon.capped], [25, []]);
+	const monk = sheet('monk', 20, s(8, 18, 14, 8, 17, 8));
+	assert.deepEqual([monk.scores.dex, monk.scores.wis, monk.scores.str], [22, 21, 8]);
+	assert.equal(sheet('barbarian', 20, s(22, 14, 16, 8, 10, 8)).capped[0], 'Strength is 22; increases cannot raise it above 20.');
+});
+
+test('saving throws that come with a level, in any class of the character', () => {
+	const saves = (...classes: [string, number][]) => {
+		const sheet = computeSheet(paladin({ classes: classes.map(([classId, level]) => ({ classId, level })) }), lookup);
+		return Object.entries(sheet.saves).filter(([, v]) => v.proficient).map(([a]) => a).join();
+	};
+	assert.deepEqual([saves(['monk', 13]), saves(['monk', 14])], ['str,dex', 'str,dex,con,int,wis,cha']);
+	assert.deepEqual([saves(['rogue', 14]), saves(['rogue', 15])], ['dex,int', 'dex,int,wis,cha']);
+	assert.equal(saves(['fighter', 1], ['rogue', 15]), 'str,con,wis,cha');
+});
+
+test('a pick that nothing can fill is not an open choice', () => {
+	const open = (skills: string[], over: Partial<Build> = {}) => check(wizard({ backgroundId: 'criminal', feats: [{ featId: 'alert', from: 'background' }], skills, expertise: [], ...over })).filter((i) => i.code === 'expertise-missing').map((i) => i.message);
+	assert.deepEqual(open(['insight']), []); // Scholar has its own list, and Insight isn't on it
+	assert.deepEqual(open(['insight', 'nature']), ['Choose 1 more expertise skill for Wizard: Nature.']);
+	assert.deepEqual(open(['insight', 'nature', 'medicine']), ['Choose 1 more expertise skill for Wizard: Medicine or Nature.']);
+	assert.deepEqual(open(['insight', 'nature'], { expertise: ['nature'] }), []);
+	const every: Entry = { id: 'every', type: 'lineage', name: 'Every Skill', parent: 'orc', effects: { skillProficiencies: ['arcana', 'history', 'insight', 'investigation', 'medicine', 'nature', 'religion'] } };
+	assert.deepEqual(skillPicks(wizard({ lineageId: 'every', skills: [] }), makeLookup([...entries, every])).open, []);
 });
