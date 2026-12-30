@@ -14,7 +14,7 @@ const { db, schema } = await import('../db/index.ts');
 const { loadContent } = await import('../content.ts');
 const { removePlayer } = await import('../auth/store.ts');
 const { removeEntry } = await import('../library/store.ts');
-const { allow, reviewBuild } = await import('./core.ts');
+const { allow, disallow, reviewBuild } = await import('./core.ts');
 const { changeItem, setAcBonus } = await import('./equipment.ts');
 const { changeBuild, getCharacter, giveCharacter, listParty, setOwner, unclaimed, versionOf } = await import('./store.ts');
 const { acceptRequest, changeRequestBuild, discardRequest, openRequest, returnRequest, saveAsDm, saveRequest, sendRequest, takeBackRequest, waitingRequests } = await import('./requests.ts');
@@ -63,6 +63,10 @@ function send(build: unknown = level4) {
 	return version;
 }
 
+/** These two as from a page that has just loaded. */
+const discard = (me: typeof sam, id = 'a') => discardRequest(me, id, openRequest(C, id)?.version ?? '');
+const giveBack = (me: typeof sam, note: string, id = 'a') => returnRequest(me, id, { note, version: openRequest(C, id)?.version ?? '' });
+
 beforeEach(() => {
 	db.delete(characters).run();
 	db.delete(entries).run();
@@ -89,7 +93,7 @@ test('a level-up is saved, sent, returned, sent again and accepted', () => {
 	assert.deepEqual(sendRequest(sam, 'a', second), { ok: true });
 	assert.equal(open()!.state, 'submitted');
 	assert.ok(Math.abs(open()!.submittedAt!.getTime() - Date.now()) < 5000);
-	assert.deepEqual(returnRequest(dm, 'a', ' Pick a spell too. '), { ok: true });
+	assert.deepEqual(giveBack(dm, ' Pick a spell too. '), { ok: true });
 	assert.deepEqual([open()!.state, open()!.dmNote, open()!.playerNote], ['returned', 'Pick a spell too.', 'Dexterity']);
 
 	const third = save({ ...level4, spells: [...level4.spells, ...picks('paladin', 'p7')] });
@@ -142,17 +146,17 @@ test('only the player changes a request, and only the DM decides', () => {
 		takeBackRequest(me, 'a')
 	];
 	const asDm = (me: typeof sam, version: string) => [
-		returnRequest(me, 'a', 'No.'),
+		giveBack(me, 'No.'),
 		acceptRequest(me, 'a', version),
 		saveAsDm(me, 'a', { build: respelled, version: V })
 	];
-	const stages: (() => string)[] = [() => V, () => save(broken), () => send(broken), () => (returnRequest(dm, 'a', 'Why?'), open()!.version)];
+	const stages: (() => string)[] = [() => V, () => save(broken), () => send(broken), () => (giveBack(dm, 'Why?'), open()!.version)];
 	for (const stage of stages) {
 		const version = stage();
 		const before = everything();
-		for (const r of [...asPlayer(kit, version), ...asDm(kit, version), discardRequest(kit, 'a'), ...asDm(sam, version), ...asPlayer(dm, version)]) refused(r, 'not-yours');
+		for (const r of [...asPlayer(kit, version), ...asDm(kit, version), discard(kit), ...asDm(sam, version), ...asPlayer(dm, version)]) refused(r, 'not-yours');
 		// A DM of another campaign doesn't even learn that the character exists.
-		for (const r of [...asPlayer(otherDm, version), ...asDm(otherDm, version), discardRequest(otherDm, 'a')]) refused(r, 'gone');
+		for (const r of [...asPlayer(otherDm, version), ...asDm(otherDm, version), discard(otherDm)]) refused(r, 'gone');
 		assert.deepEqual(everything(), before);
 	}
 });
@@ -162,7 +166,7 @@ test('an imported draft has no requests, and an open request is not a draft', ()
 	db.insert(changeRequests).values({ id: 'import', characterId: 'b', kind: 'import', state: 'submitted', proposed: approved, imported: { key: 'b', from: 'Paper', numbers: {}, toSettle: [] } }).run();
 	const before = everything();
 	for (const me of [sam, dm, kit])
-		for (const r of [saveRequest(me, 'b', { build: level4, note: '', version: V }), sendRequest(me, 'b', V), takeBackRequest(me, 'b'), discardRequest(me, 'b'), returnRequest(me, 'b', 'No.'), acceptRequest(me, 'b', V), saveAsDm(me, 'b', { build: level4, version: V }), discardRequest(me, 'nobody')])
+		for (const r of [saveRequest(me, 'b', { build: level4, note: '', version: V }), sendRequest(me, 'b', V), takeBackRequest(me, 'b'), discard(me, 'b'), giveBack(me, 'No.', 'b'), acceptRequest(me, 'b', V), saveAsDm(me, 'b', { build: level4, version: V }), discard(me, 'nobody')])
 			refused(r, 'gone');
 	assert.equal(changeRequestBuild(C, 'b', () => level4), false);
 	assert.deepEqual([openRequest(C, 'b'), waitingRequests(C)], [null, []]);
@@ -187,10 +191,10 @@ test('allowed rules, bonuses and the name come from the stored build', () => {
 	save({ ...broken, name: 'Boss', allowed: reason, bonuses: { ac: 9 } });
 	assert.deepEqual(open()!.proposed, broken);
 	db.update(characters).set({ build: { ...approved, bonuses: { ac: 1 } } }).run();
-	discardRequest(sam, 'a');
+	discard(sam);
 	save({ ...level4, bonuses: { ac: 9 } });
 	assert.deepEqual(open()!.proposed.bonuses, { ac: 1 });
-	discardRequest(sam, 'a');
+	discard(sam);
 	assert.deepEqual(saveAsDm(dm, 'a', { build: { ...level4, allowed: reason, name: 'Boss' }, version: versionOf(row().build!) }), { ok: true });
 	assert.deepEqual([row().build!.allowed, row().build!.name, row().build!.bonuses], [undefined, approved.name, { ac: 1 }]);
 });
@@ -204,9 +208,9 @@ test('what can not be read, and a note that is too long, are refused', () => {
 	refused(saveRequest(sam, 'a', { build: level4, note: 'x'.repeat(1001), version: V }), 'invalid', /1,000/);
 	assert.deepEqual(everything(), before);
 	send();
-	for (const note of ['', '  ', 'x'.repeat(1001)]) refused(returnRequest(dm, 'a', note), 'invalid', /1,000/);
+	for (const note of ['', '  ', 'x'.repeat(1001)]) refused(giveBack(dm, note), 'invalid', /1,000/);
 	assert.equal(open()!.state, 'submitted');
-	assert.equal(returnRequest(dm, 'a', 'x'.repeat(1000)).ok, true);
+	assert.equal(giveBack(dm, 'x'.repeat(1000)).ok, true);
 });
 
 test('going back to scores nobody knew the split of', () => {
@@ -247,20 +251,20 @@ test('what the DM has, the player can not change until they take it back', () =>
 	refused(sendRequest(sam, 'a', V), 'gone');
 	refused(takeBackRequest(sam, 'a'), 'gone');
 	const version = send();
-	for (const r of [saveRequest(sam, 'a', { build: respelled, note: '', version }), sendRequest(sam, 'a', version), discardRequest(sam, 'a')]) refused(r, 'gone', /can't be changed now/);
+	for (const r of [saveRequest(sam, 'a', { build: respelled, note: '', version }), sendRequest(sam, 'a', version), discard(sam)]) refused(r, 'gone', /can't be changed now/);
 	assert.deepEqual(takeBackRequest(sam, 'a'), { ok: true });
 	assert.equal(open()!.state, 'draft');
 	refused(takeBackRequest(sam, 'a'), 'gone');
-	assert.deepEqual(discardRequest(sam, 'a'), { ok: true });
+	assert.deepEqual(discard(sam), { ok: true });
 	assert.equal(requests().length, 0);
-	refused(discardRequest(sam, 'a'), 'gone');
+	refused(discard(sam), 'gone');
 });
 
 test('accepting and taking back at the same time: one of them wins', () => {
 	const version = send();
 	takeBackRequest(sam, 'a');
 	refused(acceptRequest(dm, 'a', version), 'gone');
-	refused(returnRequest(dm, 'a', 'No.'), 'gone');
+	refused(giveBack(dm, 'No.'), 'gone');
 	assert.deepEqual(row().build, approved);
 
 	sendRequest(sam, 'a', version);
@@ -268,7 +272,7 @@ test('accepting and taking back at the same time: one of them wins', () => {
 	const after = everything();
 	refused(acceptRequest(dm, 'a', version), 'gone');
 	refused(takeBackRequest(sam, 'a'), 'gone');
-	refused(discardRequest(dm, 'a'), 'gone');
+	refused(discard(dm), 'gone');
 	assert.deepEqual(everything(), after);
 });
 
@@ -309,7 +313,7 @@ test('something picked twice is not the same as two things', () => {
 test('what the DM allowed is not a change by the player', () => {
 	send(broken);
 	assert.equal(changeRequestBuild(C, 'a', (b) => allow(b, { code: 'x', message: 'y' }, 'Fine')), true);
-	returnRequest(dm, 'a', 'Take another one.');
+	giveBack(dm, 'Take another one.');
 	refused(sendRequest(sam, 'a', save(approved)), 'nothing');
 	assert.equal(open()!.proposed.allowed!.length, 1, 'what the DM allowed stays while the player goes on');
 });
@@ -340,7 +344,7 @@ test('the library can change between sending and accepting', () => {
 test('what a request adds or takes out stays in the library while it is open', () => {
 	save({ ...approved, spells: picks('paladin', 'p7', 'p4', 'p5', 'p6') });
 	for (const id of ['p7', 'p3']) assert.equal(removeEntry(C, id).ok, false, id);
-	discardRequest(sam, 'a');
+	discard(sam);
 	assert.equal(removeEntry(C, 'p7').ok, true);
 });
 
@@ -360,7 +364,7 @@ test('an open request keeps the approved build as it is', () => {
 	for (const state of ['draft', 'submitted', 'returned'] as const) {
 		if (state === 'draft') save(level4);
 		if (state === 'submitted') sendRequest(sam, 'a', open()!.version);
-		if (state === 'returned') returnRequest(dm, 'a', 'Look again.');
+		if (state === 'returned') giveBack(dm, 'Look again.');
 		assert.equal(open()!.state, state);
 		assert.equal(changeBuild(C, 'a', () => respelled), false);
 		assert.equal(setOwner(C, 'a', kit.id), 'open-request');
@@ -370,7 +374,7 @@ test('an open request keeps the approved build as it is', () => {
 		assert.equal(changeRequestBuild(C, 'a', (b) => b), state === 'submitted');
 	}
 	assert.deepEqual([row().build, row().ownerId, row().acChange], [approved, sam.id, null]);
-	assert.deepEqual(discardRequest(dm, 'a'), { ok: true });
+	assert.deepEqual(discard(dm), { ok: true });
 	assert.equal(changeRequestBuild(C, 'a', (b) => b), false);
 	assert.equal(setOwner(C, 'a', kit.id), 'saved');
 	assert.equal(setAcBonus(dm, 'a', 1).ok, true);
@@ -385,8 +389,8 @@ test('a request outlives its player, and nobody inherits it', () => {
 	assert.deepEqual(unclaimed(C), []);
 	assert.equal(giveCharacter(C, 'a', kit.id), 'gone');
 	assert.equal(row().ownerId, null);
-	refused(returnRequest(dm, 'a', 'Look again.'), 'gone', /Nobody plays/);
-	assert.equal(discardRequest(dm, 'a').ok, true);
+	refused(giveBack(dm, 'Look again.'), 'gone', /Nobody plays/);
+	assert.equal(discard(dm).ok, true);
 	assert.deepEqual(unclaimed(C).map((c) => c.id), ['a']);
 	assert.equal(giveCharacter(C, 'a', kit.id), 'given');
 	refused(sendRequest(kit, 'a', version), 'gone');
@@ -411,10 +415,106 @@ test('accepting leaves the equipment alone, and armor class follows what is worn
 	assert.equal(changeItem(sam, 'a', { kind: 'use', id: 'i1', on: true }).ok, true);
 	assert.equal(changeItem(dm, 'a', { kind: 'add', name: 'Rope', count: 1 }).ok, true);
 	assert.equal(ac(), 10);
-	const { items, acChange, equipment } = row();
-	assert.equal(acChange!.text, 'put on Leather. Armor class 9 → 10.');
+	const { items, equipment } = row();
+	assert.equal(row().acChange!.text, 'put on Leather. Armor class 9 → 10.');
 	assert.equal(acceptRequest(dm, 'a', version).ok, true);
 	assert.equal(ac(), 11);
-	assert.deepEqual([row().items, row().acChange, row().equipment], [items, acChange, equipment]);
+	assert.deepEqual([row().items, row().equipment], [items, equipment]);
+	assert.equal(row().acChange!.text, 'level-up accepted. Armor class 10 → 11.');
 	assert.deepEqual([row().build!.armor, row().build!.shield], [undefined, undefined], 'what is worn never gets into the build');
+});
+
+test('the sheet says so when a change by the player or the DM moves armor class', () => {
+	const dex = (n: number): Build => ({ ...approved, baseScores: { ...approved.baseScores, dex: approved.baseScores.dex + n } });
+	const text = () => row().acChange?.text;
+	assert.equal(saveAsDm(dm, 'a', { build: respelled, version: V }).ok, true);
+	assert.equal(text(), undefined, 'the number is the same');
+	assert.equal(saveAsDm(dm, 'a', { build: dex(3), version: versionOf(respelled) }).ok, true);
+	assert.equal(text(), 'changed by the DM. Armor class 9 → 11.');
+	assert.equal(acceptRequest(dm, 'a', send(approved)).ok, true);
+	assert.equal(text(), 'change accepted. Armor class 11 → 9.');
+});
+
+// ---- What must not get lost or slip through
+
+test('a tab that loaded before the note was written can not wipe it', () => {
+	const post = { build: level4, note: '' };
+	const old = saveRequest(sam, 'a', { ...post, version: V });
+	assert.ok(old.ok);
+	const noted = saveRequest(sam, 'a', { ...post, note: 'Why I want this', version: old.version });
+	assert.ok(noted.ok);
+	assert.notEqual(noted.version, old.version);
+	refused(saveRequest(sam, 'a', { build: respelled, note: '', version: old.version }), 'stale');
+	refused(sendRequest(sam, 'a', old.version), 'stale');
+	assert.equal(open()!.playerNote, 'Why I want this');
+	assert.deepEqual(saveRequest(sam, 'a', { ...post, note: 'Why I want this', version: old.version }), noted); // the same save again
+	assert.equal(open()!.version, noted.version);
+});
+
+test('the DM can not accept or return a request whose note has changed', () => {
+	const seen = send();
+	takeBackRequest(sam, 'a');
+	assert.deepEqual(sendRequest(sam, 'a', save(level4, 'Not yet: I have a question')), { ok: true });
+	refused(acceptRequest(dm, 'a', seen), 'stale', /look again/);
+	refused(returnRequest(dm, 'a', { note: 'Fine, but', version: seen }), 'stale', /look again/);
+	assert.equal(open()!.state, 'submitted');
+	assert.equal(giveBack(dm, 'Ask away.').ok, true);
+});
+
+test('newer work is not discarded from an old page', () => {
+	const old = save(level4);
+	const now = save(level4, 'Hours of work');
+	for (const me of [sam, dm]) refused(discardRequest(me, 'a', old), 'stale', /look again/);
+	assert.equal(open()!.playerNote, 'Hours of work');
+	assert.deepEqual(discardRequest(sam, 'a', now), { ok: true });
+	refused(discardRequest(sam, 'a', now), 'gone');
+});
+
+test('a change that nobody would see is not sent, and not saved by the DM', () => {
+	const rolls: Build = { ...approved, classes: approved.classes.map((c) => ({ ...c, hpRolls: [10, 9, 8] })) }; // while the average counts
+	const unprepared: Build = { ...approved, spells: approved.spells.map((p) => ({ ...p, prepared: false })) };
+	for (const build of [rolls, unprepared]) {
+		refused(sendRequest(sam, 'a', save(build)), 'nothing', /Nothing has changed yet/);
+		discard(sam);
+		refused(saveAsDm(dm, 'a', { build, version: V }), 'nothing');
+	}
+	assert.deepEqual(row().build, approved);
+});
+
+test('what the DM allowed goes when the approved build no longer needs it', () => {
+	const { lookup } = loadContent(C);
+	send(broken);
+	const [problem] = reviewBuild(broken, lookup).problems;
+	changeRequestBuild(C, 'a', (b) => allow(b, problem, 'For the finale'));
+	giveBack(dm, 'On second thought, take another one.');
+	acceptRequest(dm, 'a', send(level4));
+	assert.equal(row().build!.allowed, undefined);
+	refused(saveAsDm(dm, 'a', { build: broken, version: versionOf(row().build!) }), 'blocked');
+
+	const allowed = [{ code: problem.code, message: problem.message, reason: 'Fine' }, { code: 'x', message: 'y', reason: 'Old' }];
+	db.update(characters).set({ build: { ...broken, allowed } }).run();
+	assert.equal(saveAsDm(dm, 'a', { build: { ...broken, skills: ['athletics', 'insight'] }, version: versionOf({ ...broken, allowed }) }).ok, true);
+	assert.deepEqual(row().build!.allowed, allowed.slice(0, 1));
+});
+
+test('two problems that read the same are allowed one by one', () => {
+	const { lookup } = loadContent(C);
+	const problemsOf = () => reviewBuild(open()!.proposed, lookup).problems;
+	const three = { asi: { str: 1, con: 1, cha: 1 } };
+	send({ ...approved, classes: [{ ...approved.classes[0], level: 8 }], feats: [...approved.feats, feat4('ability-score-improvement', three), { ...feat4('ability-score-improvement', three), classLevel: 8 }] });
+	assert.deepEqual(problemsOf().map((i) => i.code), ['asi-shape', 'asi-shape']);
+	changeRequestBuild(C, 'a', (b) => allow(b, problemsOf()[0], 'Once'));
+	assert.equal(problemsOf().length, 1);
+	changeRequestBuild(C, 'a', (b) => allow(b, problemsOf()[0], 'Twice'));
+	assert.deepEqual(reviewBuild(open()!.proposed, lookup).allowed.map((i) => i.allowed), ['Once', 'Twice']);
+	changeRequestBuild(C, 'a', (b) => disallow(b, reviewBuild(b, lookup).allowed[0]));
+	assert.equal(problemsOf().length, 1);
+});
+
+test('a draft can still be saved after a feat in the library lost its spells', () => {
+	const fey: Build = { ...withFeat(feat4('fey-touched', { asi: { cha: 1 } })), spells: [...approved.spells, { spellId: 'charm', grantedBy: 'fey-touched', prepared: true }] };
+	save(fey);
+	setEntry('fey-touched', { featKind: 'general', raises: ['int', 'wis', 'cha'] });
+	save({ ...fey, skills: ['athletics', 'insight'] });
+	assert.equal(open()!.proposed.spells.at(-1)!.spellId, 'charm');
 });

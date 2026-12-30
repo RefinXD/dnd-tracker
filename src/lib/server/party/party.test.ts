@@ -118,6 +118,7 @@ test('importing again keeps what the DM already allowed', () => {
 	const kept = { code: 'differs', message: 'a', reason: 'Fine' };
 	assert.deepEqual(mergeAllowed(build(), build({ allowed: [kept] })).allowed, [kept]);
 	assert.equal(mergeAllowed(build(), build()).allowed, undefined);
+	assert.deepEqual(mergeAllowed(build({ allowed: [kept] }), build({ allowed: [kept, kept] })).allowed, [kept, kept]); // two problems that read the same
 });
 
 test('ids are swapped only where the whole value is the id', () => {
