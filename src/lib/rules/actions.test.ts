@@ -24,6 +24,8 @@ const catalog: Entry[] = [
 	weapon('Rapier', ['martial', 'melee', 'finesse', 'Vex', { dice: '1d8', type: 'piercing' }]),
 	{ id: 'odd-blade', type: 'equipment', name: 'Odd Blade', weapon: { kind: 'simple', ranged: false, properties: [], mastery: 'Sap' } },
 	{ id: 'staff-of-power', type: 'magic-item', name: 'Staff of Power', actions: [{ kind: 'action' }] },
+	{ id: 'snake-staff', type: 'magic-item', name: 'Snake Staff', actions: [{ kind: 'action', name: 'Throw the staff', text: 'It becomes a snake.' }, { kind: 'bonus', name: 'Turn it back' }] },
+	{ id: 'acid', type: 'equipment', name: 'Acid', actions: [{ kind: 'action' }] },
 	{ id: 'shield-item', type: 'equipment', name: 'Shield', shield: true },
 	spell('fire-bolt', 'Fire Bolt', { cantrip: { dice: '1d10', type: 'fire', roll: 'attack' } }),
 	spell('eldritch-blast', 'Eldritch Blast', { classes: ['warlock'], cantrip: { dice: '1d10', type: 'force', roll: 'attack', beams: true } }),
@@ -207,6 +209,17 @@ test('a weapon without damage in the library, and a magic item that counts as a 
 	const staff = act(fighter, [item('staff-of-power', { actsAs: 'quarterstaff', bonus: 2 })]);
 	assert.deepEqual([staff.attacks[0].name, staff.attacks[0].hit, staff.attacks[0].damage], ['Staff of Power, +2', 7, '1d6+5 bludgeoning']);
 	assert.deepEqual(staff.action, [{ name: 'Staff of Power', from: 'Magic item', entryId: 'staff-of-power' }]);
+});
+
+test('an item can have several actions, each once however often it is carried', () => {
+	const fighter = hero('fighter', 1, strong);
+	const { action, bonus } = act(fighter, [item('snake-staff'), item('snake-staff', { id: 'second', inUse: false }), item('acid'), { id: 'x', name: 'Snake Staff', count: 1 }]);
+	assert.deepEqual(action, [
+		{ name: 'Throw the staff', from: 'Snake Staff', entryId: 'snake-staff', text: 'It becomes a snake.' },
+		{ name: 'Acid', from: 'Equipment', entryId: 'acid' }
+	]);
+	assert.deepEqual(bonus.slice(1), [{ name: 'Turn it back', from: 'Snake Staff', entryId: 'snake-staff' }]);
+	assert.deepEqual(act(fighter, [{ id: 'x', name: 'Snake Staff', count: 1 }]).action, []);
 });
 
 test('spells by the kind of action they take, only prepared ones', () => {

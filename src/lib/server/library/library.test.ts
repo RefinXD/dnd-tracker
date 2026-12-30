@@ -1,7 +1,7 @@
 // Run with: npm run test:library
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { canEdit, canSee, entryIdsIn, likePattern, newEntryId, parseEntry, parseNotes, toValues, type FindEntry } from './core.ts';
+import { canEdit, canSee, entryIdsIn, likePattern, newEntryId, parseEntry, parseItemActions, parseNotes, toValues, type FindEntry } from './core.ts';
 import type { EntryType, FormValues } from '../../library/fields.ts';
 import type { Build } from '../../rules/types.ts';
 import type { EntryData } from '../db/schema.ts';
@@ -273,4 +273,41 @@ test('search text is matched literally, and new ids stay clear of SRD ids', () =
 	assert.match(newEntryId('Élan: Fire Ball!'), /^hb-e-lan-fire-ball-[0-9a-f]{8}$|^hb-elan-fire-ball-[0-9a-f]{8}$/);
 	assert.match(newEntryId('火'), /^hb-[0-9a-f]{8}$/);
 	assert.notEqual(newEntryId('A'), newEntryId('A'));
+});
+
+// ---- What an item does
+
+const rows = (...list: [kind: string, name: string, text: string][]) => Object.fromEntries(list.flatMap(([kind, name, text], i) => [[`action.${i}.kind`, kind], [`action.${i}.name`, name], [`action.${i}.text`, text]]));
+
+test('an item keeps several actions, in order and without the empty rows', () => {
+	const actions = [{ kind: 'action', name: 'Throw it', text: 'It becomes a snake.' }, { kind: 'bonus', name: 'Turn it back' }];
+	const v = good('magic-item', rows(['action', 'Throw it', ' It becomes  a snake. '], ['', '', ''], ['bonus', 'Turn it back', '']));
+	assert.deepEqual(v.data.actions, actions);
+	assert.deepEqual(good('equipment', rows(['reaction', '', ''])).data.actions, [{ kind: 'reaction' }]);
+	assert.ok(!('actions' in good('equipment', {}).data));
+	assert.deepEqual(good('magic-item', toValues({ ...v, summary: null, wikidotUrl: null }, nameOf) as Record<string, string[]>).data.actions, actions);
+});
+
+test('an item from before, with one action without a name, stays the same', () => {
+	const data: EntryData = { actions: [{ kind: 'bonus' }] };
+	const values = toValues({ name: 'Ring', source: 'Homebrew', summary: null, wikidotUrl: null, data }, nameOf);
+	assert.deepEqual(good('magic-item', values as Record<string, string[]>).data.actions, data.actions);
+});
+
+test('the form fills in the DM’s own actions, not the ones they replace', () => {
+	const data: EntryData = { actions: [{ kind: 'bonus' }], ownActions: [{ kind: 'reaction', name: 'Duck' }] };
+	const values = toValues({ name: 'Ring', source: 'SRD', summary: null, wikidotUrl: null, data }, nameOf);
+	assert.deepEqual([values['action.0.kind'], values['action.0.name'], values['action.1.kind']], [['reaction'], ['Duck'], undefined]);
+	assert.deepEqual(parseItemActions(values), { ok: true, value: data.ownActions });
+});
+
+test('a row that cannot be right is refused by its number', () => {
+	bad('magic-item', rows(['action', 'Fine', ''], ['', 'Throw it', '']), /Action 2: pick/);
+	bad('magic-item', rows(['', '', 'Only a text']), /Action 1: pick/);
+	bad('magic-item', rows(['free', 'Drop it', '']), /Action 1: pick/);
+	bad('magic-item', rows(['action', 'x'.repeat(61), '']), /Action 1, name: use at most 60/);
+	bad('magic-item', rows(['action', '', 'x'.repeat(201)]), /Action 1, text: use at most 200/);
+	bad('magic-item', rows(...Array.from({ length: 7 }, (): [string, string, string] => ['action', '', ''])), /at most 6 actions/);
+	assert.deepEqual(parseItemActions(form(rows())), { ok: true, value: [] });
+	assert.equal(parseItemActions(form(rows(['', 'Throw it', '']))).ok, false);
 });
