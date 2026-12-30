@@ -12,7 +12,7 @@ build into sections of legal choices, applies one change at a time, and compares
 and the server runs it again. Requests live in the existing `change_requests` table, handled by a new `requests.ts`
 beside the import drafts. No new dependencies.
 
-**Design:** [Character builder design](../specs/2026-12-29-character-builder-design.md), approved by the DM. PRs A, B and C
+**Design:** [Character builder design](../specs/2026-12-29-character-builder-design.md), approved by the DM. PRs A to D
 follow [Equipment and actions](../specs/2026-12-30-equipment-and-actions-design.md), approved on 2026-12-30. Where the two
 differ, the newer one counts: armor class is always calculated, and armor lives in the equipment list.
 
@@ -29,22 +29,24 @@ differ, the newer one counts: armor class is always calculated, and armor lives 
 | 6 | `feat(party): keep level-ups and changes as requests` | 5, A | |
 | B | `feat(sheet): show what a character can do on a turn` | A | Yes |
 | 7 | `feat(party): let the DM review requests` | 6, B | Yes |
-| 8 | `feat(builder): add the page to level up and change a character` | 7 | Yes |
-| C | `feat(sheet): keep track of slots, uses, conditions and concentration` | 7 | Yes |
+| D | `feat(library): give items their own actions` | 7 | Yes: the form, and the list of items |
+| 8 | `feat(builder): add the page to level up and change a character` | D | Yes |
+| C | `feat(sheet): keep track of slots, uses, conditions and concentration` | D | Yes |
 | 9 | `feat(builder): let players swap spells and masteries themselves` | 8, C | Yes |
 | 10 | `docs(builder): prove it on the whole party and document it` | 9 | |
 
 ```
-1 ─┬─ 4 ── 5 ─┬─ 6 ─┬─ 7 ─┬─ 8 ─┬─ 9 ── 10
-2 ─┴─ 3 ── A ─┴─ B ─┘     └─ C ─┘
+1 ─┬─ 4 ── 5 ─┬─ 6 ─┬─ 7 ── D ─┬─ 8 ─┬─ 9 ── 10
+2 ─┴─ 3 ── A ─┴─ B ─┘          └─ C ─┘
 ```
 
-PRs 1 to 4 are merged.
+PRs 1 to 6, A and B are merged.
 
 - PRs 1 and 2 run side by side from `main`: they share no file. So do 3 and 4, once 1 and 2 are done.
 - Side by side: 5 and A, 6 and B, 8 and C. A, 6 and C each add a migration, so they never run together. 6 and B both touch
   `characters/[id]/+page.server.ts`, and 8 and C both touch that page: the second one to merge is rebased and checked again.
 - The review page (7) lands before the player's page (8), so a player can never send a request that nobody can answer.
+- D runs alone, before C: both change `ActionList.svelte`. The DM asked for it after PR 7, and it's of use as soon as it's in.
 - A PR branches from `main`, or from the PR it waits for if that one isn't merged yet.
 - This plan and the design were committed with PR 1. The equipment and actions design, and the changes to this plan, go in
   with PR A.
@@ -138,6 +140,7 @@ differ between runs.
 | `src/lib/rules/{resources,play,conditions}.ts` (new) | What has uses, one step of play, the 15 conditions |
 | `src/lib/server/party/{equipment,play}.ts` (new) | The equipment list and the play state in the database |
 | `src/routes/characters/[id]/play/` (new) | The address for live updating |
+| `scripts/item-actions.ts` (new) | How the free rules' items are used on a turn |
 | `scripts/fill-feats.ts` (new) | One-time: what the DM's own feats ask for |
 | `scripts/bench.ts` (new) | The speed probes, on a copy of the database |
 
@@ -664,6 +667,59 @@ EVERYONE: { name: string; text: string }[]; // Attack, Dash, Disengage, Dodge, H
 
 ---
 
+## PR D: what items do
+
+**You can see:** the actions of what a character carries, such as throwing a Staff of the Python or drinking a potion. The DM can set the actions of any item.
+
+**Files:** Create `scripts/{item-actions,item-actions.test}.ts`. Modify `src/lib/rules/{types,actions,actions.test}.ts`, `src/lib/server/db/schema.ts` (a type only, no migration), `src/lib/server/content.ts`, `src/lib/server/library/{core,store,library.test}.ts`, `src/lib/library/{fields,describe,describe.test}.ts`, `src/lib/library/EntryForm.svelte`, `src/routes/library/[id]/edit/{+page.server.ts,+page.svelte}`, `src/lib/server/describe-build.ts`, `src/lib/characters/ActionList.svelte`, `scripts/seed.ts`
+
+**Consumes:** `actionsFor`, `ActionTag`, `tagProblems`.
+**Produces:**
+```ts
+// types.ts
+ActionTag gets: text?: string; // items: one line in our own words, at most 200 characters
+// actions.ts
+Act gets: text?: string;
+// schema.ts
+EntryData gets: ownActions?: ActionTag[]; // the DM's, on an entry from the free rules. Takes the place of `actions`, also when it's empty
+// content.ts
+toEntry(row): actions = data.ownActions ?? data.actions; // `ownActions` never reaches the rules or the builder's page
+// library/core.ts
+MAX_ACTIONS = 6;
+parseItemActions(form: FormValues): { ok: true; value: ActionTag[] } | { ok: false; problems: string[] }; // fields `action.<0-5>.name`, `.kind`, `.text`
+// library/store.ts
+setItemActions(campaignId: string, id: string, actions: ActionTag[] | null): boolean; // free rules' equipment and magic items only; null: back to the original
+// scripts/item-actions.ts
+ITEM_ACTIONS: Record<string, ActionTag[]>; NO_ITEM_ACTION: string[]; UNSAID: string[]; // by entry id
+```
+
+- [ ] **Unit, first.**
+
+| Case | Expected |
+| --- | --- |
+| An item with an action and a bonus action, each with a name and text | one line under each kind, `from` is the item's name |
+| An action without a name | the item's name, as now |
+| Two of the same item, or the item twice on the list | its actions once |
+| An item on the list by name only | no actions |
+| `ownActions` next to `actions`; an empty `ownActions` | the DM's; none |
+| Form: a row with only a text, a name over 60 characters, a text over 200, an unknown kind | refused, and the message names the row |
+| Form: empty rows between filled ones | the filled ones, in order |
+| Form: an old item with one action without a name | the same after opening and saving |
+| `setItemActions` with the original list | `ownActions` is gone, so later updates come through |
+| `setItemActions` on a spell, a homebrew item, or another campaign's entry | `false`, nothing changed |
+| A player posts actions for an item from the free rules | refused, nothing changed |
+| The seed runs again after the DM set actions, and after the DM set none | the DM's list stays; everything else is updated |
+| `builderEntries` | has neither `actions` nor `ownActions` |
+
+- [ ] **Data.** `scripts/item-actions.ts` tags what the carrier does on a turn, with a text in our own words. In the open data 113 of 262 magic items and 24 of 182 pieces of gear say it: Magic, Utilize or Bonus Action, Reaction, or an attack they replace ("replaces one attack", as with Breath Weapon). Another 57 magic items don't: 18 potions, which take a bonus action by the general rule, and 39 that mention casting a spell. Those with an action go on `UNSAID` by name. What another creature does, such as breaking free, isn't tagged. Each item that mentions a kind is tagged or on `NO_ITEM_ACTION`. The seed stops if a name doesn't exist, and warns when a tag doesn't agree with the text, as for features.
+- [ ] **Library form.** For equipment and magic items the single choice becomes rows: kind, name, text, **Add an action** and **Remove**, and it works without JavaScript with the empty rows in view. On an entry from the free rules the DM can change these rows, the summary and the link. **Use the original actions** shows only when the DM's list is there. Features and feats keep their single choice.
+- [ ] **Sheet.** Under Actions: the action's name, the item's name and the text. The page of the item in the library lists its actions too.
+- [ ] **Live.** On a copy, after the seed: `sheet`, `review` and `versionOf` are the same for all seven characters, and only action lists of items changed. Go through every item they carry and compare its actions with its text. Report counts, not names. Then as the DM: change the Staff of the Python, see it on the sheet of a test character, run the seed again, still there, bring the original back. As a player: no way to change it. 375 and 1280 pixels, light and dark, with the keyboard, no console errors.
+- [ ] **Perf.** A character page and the home page on the server: fails if the middle is more than 10 ms above PR 7.
+- [ ] **The DM looks before it merges,** with the list of tagged items to read through.
+
+---
+
 ## PR 8: the page
 
 **You can see:** **Level up** and **Change something** on a character, with rules, options and numbers that update as you choose.
@@ -768,7 +824,7 @@ takeStep(me: Me, characterId: string, s: Step): { ok: true; play: Play; stamp: s
 - [ ] **Build.** The bar at the top of the sheet has conditions, concentration and the rest buttons. Boxes stand next to the slots and in `ActionList`. The concentration line says "Constitution save +2, DC 10 or half the damage (30 at most)", and "with advantage" for War Caster or Eldritch Mind. Notes of conditions stand by the attacks, saving throws, skills and speed they affect. A long rest asks first, and **Undo** stays until the next change.
 - [ ] **Live updating.** While the page is visible it asks every 10 seconds, and at once when it becomes visible. A new `stamp` with the same `play` reloads the page's data. A failed step goes back with "Not saved. Try again." After a sign-out it says "Your session has ended. Sign in again." and stops asking.
 - [ ] **Live.** On a copy with two browsers, the DM and the player: both spend the same slot at once, and it's spent once. The DM adds Stunned, and within 10 seconds the player sees it and concentration has ended. Stop the server during a tap: the box goes back. At 375 pixels every box can be tapped, at least 44 pixels high. With the keyboard and a screen reader's names, light and dark, no console errors.
-- [ ] **Perf.** `GET …/play`: slowest 5% under 20 ms on the copy. The character page: fails if the middle is more than 10 ms above PR 7.
+- [ ] **Perf.** `GET …/play`: slowest 5% under 20 ms on the copy. The character page: fails if the middle is more than 10 ms above PR D.
 - [ ] **The DM looks before it merges.**
 
 ---

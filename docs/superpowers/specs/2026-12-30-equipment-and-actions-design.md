@@ -1,7 +1,7 @@
 # Equipment and actions: design
 
-2026-12-30. Approved by the DM. Three PRs, A, B and C, that join the
-[builder plan](../plans/2026-12-29-character-builder.md).
+2026-12-30. Approved by the DM. PRs A, B, C and D join the
+[builder plan](../plans/2026-12-29-character-builder.md). PR D, what items do, was added the same day at the DM's request.
 
 ## Why
 
@@ -85,6 +85,28 @@ Actions
 - **Spells** open in the side window, as on the rest of the sheet. A wizard sees only prepared spells here.
 - **Class features, feats and species traits** show their text when opened.
 - On a phone, each attack is a block with its numbers under the name.
+
+### What items do (PR D)
+
+PR B shows an item under Actions only when the DM added that item, and only as one line with the item's name. No item from
+the free rules shows up. PR D changes that.
+
+```
+  Action         Throw the staff · Staff of the Python
+                   It becomes a Giant Constrictor Snake within 10 feet
+  Bonus action   Turn the snake back · Staff of the Python
+                   Then not again for 1 hour
+```
+
+- **Several actions for one item,** at most six. Each has a name, a kind (action, bonus action or reaction) and a short line of
+  text in our own words. Opening one shows the item's own text, as now.
+- **The free rules' items come filled in:** magic items, and ordinary gear such as Acid, Oil and the Healer's Kit. Only what
+  its carrier does on a turn. What someone else does to get out of a Net isn't listed.
+- **The DM can change the actions of any item,** also one from the free rules, whose other rules stay locked. The DM's list
+  replaces the one from the free rules, and an update of the free rules leaves it alone. One button brings the original back.
+- **Who sees it:** everyone who can see the sheet of a character who carries the item. It needs a library entry: an item that was
+  only typed in by name has no actions.
+- **Players** can fill in actions when they suggest an item. The DM approves it, as with every suggestion.
 
 ### Keeping track (PR C)
 
@@ -189,8 +211,9 @@ Fighting.
 | 8 | No armor class field on **Apply**, and no armor section on the page |
 | 10 | The whole-party check also compares the attacks and the number of uses. `SPEC.md` no longer lists spent slots and inventory as left out |
 
-Order: **5 beside A, 6 beside B, 7, 8 beside C, 9, 10.** A comes before 6, and 6 before C, because they change the database.
+Order: **5 beside A, 6 beside B, 7, D, 8 beside C, 9, 10.** A comes before 6, and 6 before C, because they change the database.
 B comes before 7 because both change the character page. C has its own files and address, and adds one line to that page.
+D comes before C because both change the action list.
 
 ## How we know it works
 
@@ -202,13 +225,15 @@ B comes before 7 because both change the character page. C has its own files and
 - **Two browsers at once,** as the DM and the player: both spend the same slot, and it's spent once. A condition the DM adds
   shows on the player's page within 10 seconds.
 - The PDFs stay on the DM's PC. The tests in git use made-up characters.
-- The DM looks at all three PRs before merging.
+- The DM looks at all four PRs before merging.
 
 ## Not in this version
 
 - Current hit points, hit dice and death saves: the party keeps those in D&D Beyond's virtual tabletop.
 - Rolling dice, and spending a slot by itself when a spell is opened.
 - Weight, cost and buying things.
-- Attunement, and what a magic item does beyond its bonus and its charges. The DM's bonus field covers armor class.
+- Attunement, and what a magic item does beyond its bonus, its actions and its charges. The DM's bonus field covers armor class.
+- Creatures: a Staff of the Python shows how it's used, not the snake's numbers.
+- Waiting times other than a rest: "not again for 1 hour" is a line of text, and PR C's counters come back on a rest.
 - Short-lived armor class, such as Mage Armor or the Shield spell.
 - Action types for subclasses that aren't in the free rules, until the DM adds those features. Two characters have one.
