@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { eq } from 'drizzle-orm';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { addLevel } from '../../builder/edits.ts';
-import { entries as library, paladin, picks } from '../../rules/fixtures.ts';
+import { entries as library, paladin, picks, spell } from '../../rules/fixtures.ts';
 import type { Build, Entry, FeatPick, Item } from '../../rules/types.ts';
 import type { EntryData } from '../db/schema.ts';
 
@@ -36,7 +36,7 @@ const withFeat = (f: FeatPick): Build => ({ ...addLevel(approved, 'paladin'), fe
 const level4 = withFeat(feat4('ability-score-improvement', { asi: { dex: 2 } }));
 /** A feat for level 19. */
 const broken = withFeat(feat4('boon'));
-const respelled: Build = { ...approved, spells: picks('paladin', 'p3', 'p4', 'p5', 'p2') };
+const respelled: Build = { ...approved, spells: picks('paladin', 'p3', 'p4', 'p5', 'p7') };
 
 const V = versionOf(approved);
 const row = (id = 'a') => db.select().from(characters).where(eq(characters.id, id)).get()!;
@@ -69,6 +69,7 @@ beforeEach(() => {
 	db.delete(users).run();
 	for (const u of [dm, sam, kit, otherDm]) db.insert(users).values({ ...u, username: u.id, name: u.id, passwordHash: 'x' }).run();
 	library.forEach(entry);
+	entry(spell('p7', 1, 'paladin'));
 	character('a');
 });
 
@@ -91,7 +92,7 @@ test('a level-up is saved, sent, returned, sent again and accepted', () => {
 	assert.deepEqual(returnRequest(dm, 'a', ' Pick a spell too. '), { ok: true });
 	assert.deepEqual([open()!.state, open()!.dmNote, open()!.playerNote], ['returned', 'Pick a spell too.', 'Dexterity']);
 
-	const third = save({ ...level4, spells: [...level4.spells, ...picks('paladin', 'p2')] });
+	const third = save({ ...level4, spells: [...level4.spells, ...picks('paladin', 'p7')] });
 	assert.equal(open()!.state, 'returned');
 	assert.deepEqual(sendRequest(sam, 'a', third), { ok: true });
 	const { proposed } = open()!;
@@ -337,7 +338,6 @@ test('the library can change between sending and accepting', () => {
 });
 
 test('what a request adds or takes out stays in the library while it is open', () => {
-	entry({ id: 'p7', type: 'spell', name: 'p7', level: 1, classes: ['paladin'] });
 	save({ ...approved, spells: picks('paladin', 'p7', 'p4', 'p5', 'p6') });
 	for (const id of ['p7', 'p3']) assert.equal(removeEntry(C, id).ok, false, id);
 	discardRequest(sam, 'a');

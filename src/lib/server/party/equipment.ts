@@ -8,7 +8,7 @@ import { loadContent } from '../content.ts';
 import { db, schema } from '../db/index.ts';
 import { likePattern } from '../library/core.ts';
 import { readItems } from './read-items.ts';
-import { canManage, canSee, changeBuild, getCharacter, listParty, type Me } from './store.ts';
+import { canManage, canSee, changeBuild, getCharacter, listParty, OPEN_REQUEST, type Me } from './store.ts';
 
 const { characters, entries } = schema;
 
@@ -152,7 +152,7 @@ export function setAcBonus(me: Me, characterId: string, bonus: number): ItemResu
 		const { ac: _, ...others } = bonuses ?? {};
 		const next = { ...others, ...(bonus && { ac: bonus }) };
 		const build: Build = Object.keys(next).length ? { ...rest, bonuses: next } : rest;
-		if (!changeBuild(me.campaignId, characterId, () => build)) return no("This can't be changed now. Reload the page.");
+		if (!changeBuild(me.campaignId, characterId, () => build)) return no(OPEN_REQUEST);
 		const { lookup } = loadContent(me.campaignId);
 		const [before, after] = [c.build, build].map((b) => acOf(b, c.items, lookup));
 		tx.update(characters).set(acChange(bonus ? `set the other bonus to ${signed(bonus)}` : 'took the other bonus off', before, after)).where(eq(characters.id, characterId)).run();
