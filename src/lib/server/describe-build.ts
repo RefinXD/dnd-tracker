@@ -1,5 +1,6 @@
 // A build in words, for the character page: names instead of ids, and choices grouped the way a player reads them.
-import { ABILITIES, ABILITY_NAMES, CLASSES, PICK_GROUPS, gearOf, grantedSpells, trainedArmor, type Sheet } from '#lib/rules/index.ts';
+import { ABILITIES, ABILITY_NAMES, CLASSES, OPPORTUNITY_ATTACK, PICK_GROUPS, actionsFor, gearOf, grantedSpells, trainedArmor, wear, type Act, type Sheet } from '#lib/rules/index.ts';
+import { partOf } from '#lib/library/describe.ts';
 import type { Build, FeatPick, Item, Lookup } from '#lib/rules/types.ts';
 import type { loadContent } from './content.ts';
 
@@ -76,6 +77,19 @@ export function describeBuild(b: Build, sheet: Sheet, { lookup, row }: ReturnTyp
 		otherSpells
 	};
 }
+
+/** What this character can do on a turn, with the text that explains each feature, feat and trait. */
+export function describeActions(b: Build, items: Item[] | null, sheet: Sheet, { lookup, catalog, row }: ReturnType<typeof loadContent>) {
+	const { times, attacks, action, bonus, reaction } = actionsFor(wear(b, items, lookup), items, sheet, { lookup, catalog: catalog() });
+	const explained = (acts: Act[]) =>
+		acts.map((a) => {
+			const r = a.entryId ? row(a.entryId) : undefined;
+			const text = r?.description ? partOf(r.description, a.name) : a.name === OPPORTUNITY_ATTACK.name ? OPPORTUNITY_ATTACK.text : null;
+			return { ...a, about: a.spellId ? null : { summary: r?.summary ?? null, description: text, srd: !!r?.srd, wikidotUrl: r?.wikidotUrl ?? null, facts: [] } };
+		});
+	return { times, attacks, action: explained(action), bonus: explained(bonus), reaction: explained(reaction) };
+}
+export type ShownActions = ReturnType<typeof describeActions>;
 
 /** An equipment list for the page: what each item is, and what it gives this character. */
 export const describeItems = (items: Item[], b: Build, lookup: Lookup) =>

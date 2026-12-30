@@ -1,7 +1,7 @@
 // Run with: npm run test:library
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { facts, shortLine } from './describe.ts';
+import { facts, partOf, shortLine } from './describe.ts';
 import type { Entry } from '../rules/types.ts';
 
 const names: Record<string, string> = { 'option-pact-of-the-blade': 'Pact of the Blade' };
@@ -57,4 +57,9 @@ test('when a feature is used on a turn', () => {
 	const line = (actions: Entry['actions']) => facts({ type: 'class-feature', data: data({ actions }) }, nameOf);
 	assert.deepEqual(line([{ kind: 'bonus' }]), [['Takes', 'Bonus action']]);
 	assert.deepEqual(line([{ kind: 'action', name: 'Divine Spark' }, { kind: 'bonus', name: 'Draconic Flight', level: 5 }]), [['Takes', 'Action (Divine Spark), bonus action (Draconic Flight)']]);
+});
+
+test("a trait's own part of a species' text", () => {
+	const text = 'Size: Medium\n\nSpark: Red. You glow.\nTwice.\n\nSwift. You run.';
+	assert.deepEqual([partOf(text, 'Swift'), partOf(text, 'Spark (once)'), partOf(text, 'Fly'), partOf(text)], ['Swift. You run.', 'Spark: Red. You glow.\nTwice.', text, text]);
 });

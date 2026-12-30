@@ -48,6 +48,8 @@ export const EVERYONE: { name: string; text: string }[] = [
 	{ name: 'Utilize', text: 'Use an object that takes your full attention.' }
 ];
 
+export const OPPORTUNITY_ATTACK = { name: 'Opportunity attack', text: 'When a creature you can see walks out of your reach, make one melee attack against it with a weapon or an unarmed strike.' };
+
 /** Attacks with one Attack action, by class: from which level, and how many. Levels of two classes don't add up. */
 const TWICE: [number, number][] = [[5, 2]];
 const EXTRA_ATTACKS: Record<string, [number, number][]> = { barbarian: TWICE, fighter: [...TWICE, [11, 3], [20, 4]], monk: TWICE, paladin: TWICE, ranger: TWICE };
@@ -91,7 +93,7 @@ export function actionsFor(b: Worn, items: Item[] | null, sheet: Sheet, { lookup
 		attacks: [],
 		action: [],
 		bonus: [],
-		reaction: [{ name: 'Opportunity attack', from: 'Everyone' }]
+		reaction: [{ name: OPPORTUNITY_ATTACK.name, from: 'Everyone' }]
 	};
 
 	// ---- Weapons

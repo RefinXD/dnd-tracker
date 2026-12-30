@@ -3,6 +3,7 @@
 	import { enhance } from '$app/forms';
 	import Mark, { PROFICIENCY, type Proficiency } from '#lib/characters/Mark.svelte';
 	import DraftTips from '#lib/characters/DraftTips.svelte';
+	import ActionList from '#lib/characters/ActionList.svelte';
 	import EquipmentList from '#lib/characters/EquipmentList.svelte';
 	import SettleForm from '#lib/characters/SettleForm.svelte';
 	import SpellLink from '#lib/library/SpellLink.svelte';
@@ -187,6 +188,8 @@
 		</dl>
 		<p class="mut small">Armor class: {data.acLine}</p>
 	</section>
+
+	<ActionList actions={data.actions} />
 
 	<div class="cols">
 		<section>

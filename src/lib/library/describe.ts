@@ -26,10 +26,10 @@ function classList(classes: string[] | undefined, nameOf: NameOf): string {
 		.join(', ');
 }
 
-/** The paragraph of a text that starts with this name, as a species has for each trait. All of it if there is none. */
+/** The paragraph for this name, as a species has for each trait: "Breath Weapon: Fire. When you…". All of it if there is none. */
 export function partOf(text: string, name = ''): string {
-	const heading = `${name.replace(/ \(.*\)$/, '')}.`;
-	return (name && text.split('\n\n').find((p) => p.startsWith(heading))) || text;
+	const heading = name.replace(/ \(.*\)$/, '');
+	return (name && text.split('\n\n').find((p) => [`${heading}.`, `${heading}:`].some((h) => p.startsWith(h)))) || text;
 }
 
 /** "Light, armor class 11 + Dexterity", or a shield. */
