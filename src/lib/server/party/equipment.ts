@@ -1,8 +1,8 @@
 // The equipment list in the database. Every change reads the character again inside one transaction, and checks who is
 // asking. What an item is and what is worn: src/lib/rules/gear.ts.
 import { and, eq, inArray, sql } from 'drizzle-orm';
-import { computeSheet, gearOf, wear } from '../../rules/index.ts';
-import type { Build, Entry, Item, Lookup } from '../../rules/types.ts';
+import { computeSheet, gearOf, isProficient, wear } from '../../rules/index.ts';
+import type { Bonuses, Build, Entry, Item, Lookup } from '../../rules/types.ts';
 import { signed, type FormValues } from '../../library/fields.ts';
 import { loadContent } from '../content.ts';
 import { db, schema } from '../db/index.ts';
@@ -141,6 +141,12 @@ export function changeItem(me: Me, characterId: string, change: ItemChange): Ite
 	});
 }
 
+/** The build with some of the DM's bonuses changed. Those set to undefined are left out. */
+function withBonuses({ bonuses, ...rest }: Build, change: Bonuses): Build {
+	const next = Object.fromEntries(Object.entries({ ...bonuses, ...change }).filter(([, v]) => v !== undefined));
+	return Object.keys(next).length ? { ...rest, bonuses: next } : rest;
+}
+
 /** The DM's bonus for what the app can't know, such as a Ring of Protection. It's part of the build. */
 export function setAcBonus(me: Me, characterId: string, bonus: number): ItemResult {
 	return db.transaction((tx) => {
@@ -148,15 +154,31 @@ export function setAcBonus(me: Me, characterId: string, bonus: number): ItemResu
 		if (!c.ok) return c;
 		if (me.role !== 'dm') return no('Only the DM can change this.');
 		if (!between(bonus, -10, 10)) return no('The bonus has to be a whole number from −10 to 10.');
-		const { bonuses, ...rest } = c.build;
-		const { ac: _, ...others } = bonuses ?? {};
-		const next = { ...others, ...(bonus && { ac: bonus }) };
-		const build: Build = Object.keys(next).length ? { ...rest, bonuses: next } : rest;
+		const build = withBonuses(c.build, { ac: bonus || undefined });
 		if (!changeBuild(me.campaignId, characterId, () => build)) return no(OPEN_REQUEST);
 		const { lookup } = loadContent(me.campaignId);
 		const [before, after] = [c.build, build].map((b) => acOf(b, c.items, lookup));
 		tx.update(characters).set(acChange(bonus ? `set the other bonus to ${signed(bonus)}` : 'took the other bonus off', before, after)).where(eq(characters.id, characterId)).run();
 		return { ok: true, message: 'Saved.' };
+	});
+}
+
+/** Says that a character is trained with a weapon their class doesn't give, or takes that back. Part of the build too. */
+export function setTraining(me: Me, characterId: string, weaponId: string, on: boolean): ItemResult {
+	return db.transaction((tx) => {
+		const c = changeable(me, characterId);
+		if (!c.ok) return c;
+		if (me.role !== 'dm') return no('Only the DM can change this.');
+		const { lookup } = loadContent(me.campaignId);
+		const now = c.build.bonuses?.weapons ?? [];
+		const weapon = lookup(weaponId);
+		if (on && (weapon?.type !== 'equipment' || !weapon.weapon)) return no('Pick a weapon from the list.');
+		if (on ? isProficient(c.build, weaponId, lookup) : !now.includes(weaponId)) return no('That was already so. Reload the page.');
+		const next = on ? [...now, weaponId] : now.filter((id) => id !== weaponId);
+		const build = withBonuses(c.build, { weapons: next.length ? next : undefined });
+		if (!changeBuild(me.campaignId, characterId, () => build)) return no(OPEN_REQUEST);
+		tx.update(characters).set({ updatedAt: new Date() }).where(eq(characters.id, characterId)).run();
+		return { ok: true, message: `${on ? 'Now trained' : 'No longer trained'} with ${weapon?.name ?? weaponId}.` };
 	});
 }
 

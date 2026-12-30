@@ -14,6 +14,7 @@
 			found: { id: string; name: string; type: string }[];
 			gear: { id: string; name: string; weapon: boolean }[];
 			acBonus: number | null; // only for the DM
+			training: { has: { id: string; name: string }[]; more: { id: string; name: string }[] } | null; // only for the DM
 			acChange: { on: string; text: string } | null;
 			reminders: string[];
 		};
@@ -148,6 +149,34 @@
 			</form>
 			<p id="ac-bonus" class="mut small">For what the app can't know, such as a Ring of Protection. Only you see this field.</p>
 		{/if}
+		{#if e.training}
+			<div class="training" role="group" aria-labelledby="training">
+				<h3 id="training">Also trained with</h3>
+				{#if e.training.has.length}
+					<ul class="found">
+						{#each e.training.has as w (w.id)}
+							<li>
+								<span class="what">{w.name}</span>
+								<form method="POST" action="?/training#equipment" {@attach saves}><input type="hidden" name="weapon" value={w.id} /><button aria-label="Remove training with {w.name}">Remove</button></form>
+							</li>
+						{/each}
+					</ul>
+				{/if}
+				{#if e.training.more.length}
+					<form method="POST" action="?/training#equipment" class="search" {@attach saves}>
+						<input type="hidden" name="on" value="yes" />
+						<label>Weapon
+							<select name="weapon" required aria-describedby="training-help">
+								<option value="">Choose a weapon</option>
+								{#each e.training.more as w (w.id)}<option value={w.id}>{w.name}</option>{/each}
+							</select>
+						</label>
+						<button>Add</button>
+					</form>
+				{/if}
+				<p id="training-help" class="mut small">For weapons you allow and the class doesn't give. Only you see this.</p>
+			</div>
+		{/if}
 		{#if e.acChange}<p class="mut">{e.acChange.on}: {e.acChange.text}</p>{/if}
 	{/if}
 </section>
@@ -157,7 +186,8 @@
 	/* Stays in view, since the button may be far down the list. */
 	.messages { position: sticky; top: 0; z-index: 1; padding: 8px 0; background: var(--bg); }
 	.messages:not(:has(p)) { display: none; }
-	h2 { margin: 0; }
+	h2, h3 { margin: 0; }
+	.training { display: grid; gap: 12px; }
 	ul { list-style: none; margin: 0; padding: 0; }
 	li { display: grid; grid-template-columns: 44px 1fr; align-items: start; border-bottom: 1px solid var(--line); }
 	.warn { color: var(--warn); }

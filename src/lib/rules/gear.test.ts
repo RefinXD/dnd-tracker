@@ -148,7 +148,7 @@ test('what each class is trained with, as the first class and added later', () =
 		wizard: ['', '', 'M', 'M']
 	};
 	const training = (b: Build) => [...trainedArmor(b, lookup)].sort().join(' ');
-	const weapons = (b: Build) => ['mace', 'longsword', 'rapier', 'scimitar'].filter((id) => isProficient(b, lookup(id)!.weapon!, lookup)).map((id) => id[0].toUpperCase()).join('');
+	const weapons = (b: Build) => ['mace', 'longsword', 'rapier', 'scimitar'].filter((id) => isProficient(b, id, lookup)).map((id) => id[0].toUpperCase()).join('');
 	for (const [classId, [first, later, own, added]] of Object.entries(table)) {
 		const starting = build({}, is(classId));
 		const second = build({}, { classes: [{ classId: 'wizard', level: 1 }, { classId, level: 1 }] });
@@ -158,10 +158,14 @@ test('what each class is trained with, as the first class and added later', () =
 
 test('Protector, Warden and feats add training', () => {
 	const order = (classId: string, group: string, name: string) => build({}, { ...is(classId, 1), options: [{ classId, group, name }] });
-	const longsword = lookup('longsword')!.weapon!;
-	const both = (b: Build) => [[...trainedArmor(b, lookup)].sort().join(' '), isProficient(b, longsword, lookup)];
+	const both = (b: Build) => [[...trainedArmor(b, lookup)].sort().join(' '), isProficient(b, 'longsword', lookup)];
 	assert.deepEqual(both(order('cleric', 'divine-order', 'Protector')), ['heavy light medium shield', true]);
 	assert.deepEqual(both(order('cleric', 'divine-order', 'Thaumaturge')), ['light medium shield', false]);
 	assert.deepEqual(both(order('druid', 'primal-order', 'Warden')), ['light medium shield', true]);
 	assert.deepEqual(both(build({}, { ...is('wizard'), ...feat('trained') })), ['medium shield', true]);
+});
+
+test('the DM can add training with one weapon', () => {
+	const bard = build({}, { ...is('bard'), bonuses: { weapons: ['rapier'] } });
+	assert.deepEqual(['rapier', 'longsword', 'mace', 'leather', 'gone'].map((id) => isProficient(bard, id, lookup)), [true, false, true, false, false]);
 });

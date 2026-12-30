@@ -12,7 +12,7 @@ process.env.DATABASE_PATH = ':memory:';
 const { db, schema } = await import('../db/index.ts');
 const { builderEntries, loadContent } = await import('../content.ts');
 const { getCharacter, saveDraft, versionOf } = await import('./store.ts');
-const { changeItem, itemChoices, itemChangeFrom, readAllEquipment, setAcBonus } = await import('./equipment.ts');
+const { changeItem, itemChoices, itemChangeFrom, readAllEquipment, setAcBonus, setTraining } = await import('./equipment.ts');
 const { readItems } = await import('./read-items.ts');
 migrate(db, { migrationsFolder: './drizzle' });
 
@@ -35,6 +35,7 @@ entry('shield', 'equipment', 'Shield', { shield: true });
 entry('magic-shield', 'magic-item', 'Shield');
 entry('light-hammer', 'equipment', 'Light Hammer', weapon('simple', 'light', 'thrown'));
 entry('dagger', 'equipment', 'Dagger', weapon('simple', 'finesse', 'light', 'thrown'));
+entry('rapier', 'equipment', 'Rapier', weapon('martial', 'finesse'));
 entry('rope', 'equipment', 'Rope');
 entry('staff', 'magic-item', 'Staff of Storms');
 entry('moon-sword', 'equipment', 'Moon Sword', weapon('martial'), 'suggested');
@@ -272,6 +273,25 @@ test('the DM’s other armor class bonus', () => {
 	assert.equal(getCharacter(C, 'b')!.draft!.bonuses, undefined);
 });
 
+test('the DM can train a character with a weapon their class does not give', () => {
+	accepted([], { build: build({ classes: [{ classId: 'bard', level: 3 }] }) });
+	const version = versionOf(row().build!);
+	refused(setTraining(sam, 'a', 'rapier', true), /Only the DM/);
+	for (const id of ['', 'nope', 'rope', 'staff', 'moon-sword']) refused(setTraining(dm, 'a', id, true), /Pick a weapon/);
+	refused(setTraining(dm, 'a', 'dagger', true), /already so/); // simple
+	refused(setTraining(dm, 'a', 'rapier', false), /already so/);
+	assert.equal(versionOf(row().build!), version);
+
+	assert.deepEqual(setTraining(dm, 'a', 'rapier', true), { ok: true, message: 'Now trained with Rapier.' });
+	refused(setTraining(dm, 'a', 'rapier', true), /already so/);
+	setAcBonus(dm, 'a', 1);
+	assert.deepEqual(row().build!.bonuses, { weapons: ['rapier'], ac: 1 });
+	setAcBonus(dm, 'a', 0);
+	assert.deepEqual(row().build!.bonuses, { weapons: ['rapier'] });
+	assert.equal(setTraining(dm, 'a', 'rapier', false).ok, true);
+	assert.equal(versionOf(row().build!), version);
+});
+
 test('searching for something to add', () => {
 	assert.deepEqual(itemChoices(C, 'shield').map((c) => [c.id, c.name, c.type]).sort(), [['magic-shield', 'Shield', 'magic-item'], ['shield', 'Shield', 'equipment']]);
 	for (const q of ['', '  ', 'orc', 'moon', '%']) assert.deepEqual(itemChoices(C, q), [], q);
@@ -283,7 +303,7 @@ test('the builder’s page gets what can be worn, and no magic weapons to master
 	entry('moon-blade', 'magic-item', 'Moon Blade', weapon('martial'));
 	entry('moon-mail', 'magic-item', 'Moon Mail', { armor: { base: 13, dexCap: 2 } });
 	const ids = builderEntries(C).filter((e) => e.type === 'equipment' || e.type === 'magic-item').map((e) => e.id);
-	assert.deepEqual(ids.sort(), ['chain-mail', 'dagger', 'half-plate', 'leather', 'light-hammer', 'moon-mail', 'padded', 'shield', 'studded']);
+	assert.deepEqual(ids.sort(), ['chain-mail', 'dagger', 'half-plate', 'leather', 'light-hammer', 'moon-mail', 'padded', 'rapier', 'shield', 'studded']);
 });
 
 test('a posted form becomes a change', () => {

@@ -1,6 +1,6 @@
 // 2024 5e class mechanics from the SRD 5.2.1 (game mechanics only, no descriptive text). Taken from the published
 // text: the open JSON the seed uses has errors in the druid, wizard and rogue tables.
-import type { Ability, ArmorKind, CasterKind, GrantedSpell, Scores, Weapon } from './types.ts';
+import type { Ability, ArmorKind, CasterKind, Entry, GrantedSpell, Scores, Weapon } from './types.ts';
 
 export const ABILITIES: Ability[] = ['str', 'dex', 'con', 'int', 'wis', 'cha'];
 
@@ -99,6 +99,14 @@ export function canMaster(classId: string, weapon: Weapon): boolean {
 export const ORDER_SKILLS: Record<string, string[]> = { Magician: ['arcana', 'nature'], Thaumaturge: ['arcana', 'religion'] };
 /** Options that give training with this armor and all martial weapons. */
 export const ORDER_TRAINING: Record<string, ArmorKind> = { Protector: 'heavy', Warden: 'medium' };
+
+const reaches = (e: Entry, feet: number) => parseInt(e.cantrip?.range ?? e.range ?? '') >= feet;
+/** Invocations that improve one warlock cantrip that deals damage, by entry id, and which cantrips they can improve. */
+export const CANTRIP_INVOCATIONS: Record<string, (cantrip: Entry) => boolean> = {
+	'option-agonizing-blast': (e) => !!e.cantrip,
+	'option-eldritch-spear': (e) => !!e.cantrip && reaches(e, 10),
+	'option-repelling-blast': (e) => e.cantrip?.roll === 'attack'
+};
 
 /** A value for each class level: from([1, 2], [4, 3]) is 2 for levels 1 to 3 and 3 from level 4. */
 const from = (...steps: [number, number][]) => Array.from({ length: 20 }, (_, i) => steps.filter(([level]) => level <= i + 1).at(-1)?.[1] ?? 0);
