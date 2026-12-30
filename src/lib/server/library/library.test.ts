@@ -121,6 +121,11 @@ test('editing without changes keeps an entry the same', () => {
 		['feat', { featKind: 'fighting-style', acInArmor: '1', mediumDexCap: '3', training: ['medium', 'shield'], martial: 'on' }],
 		['subclass', { class: 'bard', training: ['medium', 'shield'], martial: 'on' }],
 		['equipment', { category: 'Odd blade', cost: '5 gp', weaponKind: 'martial', weaponRanged: 'on', weaponProperties: ['heavy', 'two-handed'], mastery: 'Slow' }],
+		['equipment', { weaponKind: 'simple', weaponProperties: ['thrown', 'versatile'], mastery: 'Sap', weaponDamage: '1d6', weaponDamageType: 'piercing', weaponTwoHands: '1d8', weaponRange: '20', weaponLongRange: '60' }],
+		['subclass-feature', { parent: 'eldritch-knight', level: '7', actionKind: 'bonus' }],
+		['class-feature', { class: 'fighter', level: '2', actionKind: 'action' }],
+		['feat', { featKind: 'general', actionKind: 'reaction' }],
+		['magic-item', { rarity: 'Rare', actionKind: 'action' }],
 		['equipment', { armorKind: 'heavy', armorBase: '16', armorStrength: '13' }],
 		['equipment', { armorKind: 'shield' }],
 		['magic-item', { rarity: 'Rare', weaponKind: 'simple', mastery: 'Topple' }],
@@ -152,6 +157,8 @@ test('saving equipment or a magic item keeps its weapon, armor and shield', () =
 	const gear: Partial<EntryData>[] = [
 		{ weapon: { kind: 'martial', ranged: false, properties: ['finesse', 'light', 'thrown'], mastery: 'Nick' } },
 		{ weapon: { kind: 'simple', ranged: true, properties: [], mastery: 'Vex' } },
+		{ weapon: { kind: 'martial', ranged: false, properties: ['versatile'], mastery: 'Sap', damage: { dice: '1d8', type: 'slashing', twoHands: '1d10' } } },
+		{ weapon: { kind: 'martial', ranged: true, properties: ['loading'], mastery: 'Vex', damage: { dice: '1', type: 'piercing' }, range: [25, 100] } },
 		{ armor: { base: 11, dexCap: null } },
 		{ armor: { base: 14, dexCap: 2 } },
 		{ armor: { base: 18, dexCap: 0, strength: 15 } },
@@ -177,6 +184,26 @@ test('half a weapon or armor is refused', () => {
 	bad('equipment', { weaponKind: 'simple', mastery: 'Sap', armorKind: 'light', armorBase: '11' }, /either a weapon or armor/);
 	bad('feat', { training: 'plate' }, /pick from the list/);
 	assert.equal(good('equipment', { category: 'Rope' }).data.weapon, undefined);
+});
+
+test("a weapon's damage and range", () => {
+	const odd = { weaponKind: 'martial', mastery: 'Sap' };
+	assert.deepEqual(good('equipment', { ...odd, weaponDamage: '2D6', weaponDamageType: 'slashing' }).data.weapon, { kind: 'martial', ranged: false, properties: [], mastery: 'Sap', damage: { dice: '2d6', type: 'slashing' } });
+	for (const weaponDamage of ['a lot', '1d7', '1d8+1', '0d6', '0']) bad('equipment', { ...odd, weaponDamage, weaponDamageType: 'slashing' }, /Damage: write dice/);
+	bad('equipment', { ...odd, weaponDamage: '1d8' }, /Damage: pick its type/);
+	bad('equipment', { ...odd, weaponDamageType: 'slashing' }, /Damage: write its dice/);
+	bad('equipment', { ...odd, weaponDamageType: 'sharp' }, /pick one from the list/);
+	bad('equipment', { ...odd, weaponTwoHands: '1d10' }, /Damage: write its dice/);
+	bad('equipment', { ...odd, weaponRange: '20' }, /Range: enter both/);
+	bad('equipment', { ...odd, weaponRange: '60', weaponLongRange: '20' }, /Range: the long range/);
+	bad('equipment', { weaponDamage: '1d8', weaponDamageType: 'slashing' }, /Weapon: say whether/);
+	bad('equipment', { weaponRange: '20', weaponLongRange: '60' }, /Weapon: say whether/);
+});
+
+test('when something is used on a turn', () => {
+	assert.deepEqual(good('subclass-feature', { parent: 'eldritch-knight', level: '7', actionKind: 'bonus' }).data.actions, [{ kind: 'bonus' }]);
+	assert.ok(!('actions' in good('feat', { actionKind: '' }).data));
+	bad('feat', { actionKind: 'free' }, /pick one from the list/);
 });
 
 test("a feat's choices that make no sense are refused", () => {

@@ -41,6 +41,7 @@ test('a class option says what it needs', () => {
 test('weapons, armor and shields', () => {
 	const line = (d: Partial<Entry>) => facts({ type: 'equipment', data: data(d) }, nameOf);
 	assert.deepEqual(line({ weapon: { kind: 'martial', ranged: true, properties: ['heavy', 'two-handed'], mastery: 'Slow' } }), [['Weapon', 'Martial, ranged, heavy, two-handed, mastery Slow']]);
+	assert.deepEqual(line({ weapon: { kind: 'simple', ranged: false, properties: ['thrown', 'versatile'], mastery: 'Sap', damage: { dice: '1d6', type: 'piercing', twoHands: '1d8' }, range: [20, 60] } }), [['Weapon', 'Simple, melee, thrown, versatile, mastery Sap'], ['Damage', '1d6 piercing, or 1d8 with two hands'], ['Range', '20/60 ft.']]);
 	assert.deepEqual(line({ armor: { base: 16, dexCap: 0, strength: 13 } }), [['Armor', 'Heavy, armor class 16, needs Strength 13']]);
 	assert.deepEqual(line({ armor: { base: 14, dexCap: 2 } }), [['Armor', 'Medium, armor class 14 + Dexterity (at most 2)']]);
 	assert.deepEqual(line({ armor: { base: 11, dexCap: null } }), [['Armor', 'Light, armor class 11 + Dexterity']]);
@@ -50,4 +51,10 @@ test('weapons, armor and shields', () => {
 test('what a feat does for armor and weapons', () => {
 	const e = { type: 'feat' as const, data: data({ effects: { acInArmor: 1, mediumDexCap: 3, training: ['medium', 'shield'], martial: true } }) };
 	assert.deepEqual(facts(e, nameOf), [['Bonuses', 'AC +1 while wearing armor, up to 3 Dexterity in medium armor'], ['Proficiencies', 'medium armor, shields, martial weapons']]);
+});
+
+test('when a feature is used on a turn', () => {
+	const line = (actions: Entry['actions']) => facts({ type: 'class-feature', data: data({ actions }) }, nameOf);
+	assert.deepEqual(line([{ kind: 'bonus' }]), [['Takes', 'Bonus action']]);
+	assert.deepEqual(line([{ kind: 'action', name: 'Divine Spark' }, { kind: 'bonus', name: 'Draconic Flight', level: 5 }]), [['Takes', 'Action (Divine Spark), bonus action (Draconic Flight)']]);
 });
