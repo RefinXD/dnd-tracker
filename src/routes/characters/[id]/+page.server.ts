@@ -5,8 +5,8 @@ import { loadContent } from '#lib/server/content.ts';
 import { describeActions, describeBuild, describeItems } from '#lib/server/describe-build.ts';
 import { allow, disallow, readReason, reviewBuild } from '#lib/server/party/core.ts';
 import { buildChanges } from '#lib/builder/changes.ts';
-import { acLine, gearReminders, wear } from '#lib/rules/index.ts';
-import { changeItem, itemChangeFrom, itemChoices, setAcBonus } from '#lib/server/party/equipment.ts';
+import { acLine, gearReminders, isProficient, wear } from '#lib/rules/index.ts';
+import { changeItem, itemChangeFrom, itemChoices, setAcBonus, setTraining } from '#lib/server/party/equipment.ts';
 import { changeRequestBuild, openRequest } from '#lib/server/party/requests.ts';
 import { openPoints } from '#lib/server/party/settle.ts';
 import { acceptDraft, canManage, canSee, changeBuild, getCharacter, members, OPEN_REQUEST, returnDraft, saveAnswers, sendToPlayer, setOwner, submitDraft, takeBack, versionOf } from '#lib/server/party/store.ts';
@@ -54,6 +54,12 @@ export const load = (({ locals, params, url }) => {
 				? content.catalog().filter((e) => e.type === 'equipment' && (e.weapon || e.armor || e.shield)).map((e) => ({ id: e.id, name: e.name, weapon: !!e.weapon })).sort((x, y) => x.name.localeCompare(y.name))
 				: [],
 			acBonus: dm && canEdit ? (build.bonuses?.ac ?? 0) : null,
+			training: dm && canEdit
+				? {
+						has: (build.bonuses?.weapons ?? []).map((id) => ({ id, name: lookup(id)?.name ?? id })),
+						more: content.catalog().filter((e) => e.type === 'equipment' && e.weapon && !isProficient(build, e.id, lookup)).map((e) => ({ id: e.id, name: e.name })).sort((x, y) => x.name.localeCompare(y.name))
+					}
+				: null,
 			acChange: c.acChange && { on: new Date(c.acChange.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' }), text: c.acChange.text },
 			reminders: gearReminders(build, c.items, lookup).map((i) => i.message)
 		},
@@ -161,6 +167,12 @@ export const actions = {
 		const { me } = find(locals, params.id);
 		const bonus = String((await request.formData()).get('bonus') ?? '').trim();
 		const result = setAcBonus(me, params.id, bonus ? Number(bonus) : 0);
+		return result.ok ? { itemDone: result.message ?? '' } : fail(400, { itemProblem: result.message });
+	},
+	training: async ({ locals, params, request }) => {
+		const { me } = find(locals, params.id);
+		const form = await request.formData();
+		const result = setTraining(me, params.id, String(form.get('weapon') ?? ''), form.get('on') === 'yes');
 		return result.ok ? { itemDone: result.message ?? '' } : fail(400, { itemProblem: result.message });
 	},
 

@@ -1,7 +1,7 @@
 // What a character wears and is trained with. `wear` is the one place that decides what is worn. Tested in ./gear.test.ts.
 import { acParts, entryEffects, finalScores, modsOf, trainedArmor } from './calc.ts';
 import { CLASSES, ORDER_TRAINING } from './data.ts';
-import type { Armor, ArmorKind, Build, Entry, Issue, Item, Lookup, Weapon, Worn } from './types.ts';
+import type { Armor, ArmorKind, Build, Entry, Issue, Item, Lookup, Worn } from './types.ts';
 
 export const armorKind = (a: Armor): ArmorKind => (a.dexCap === null ? 'light' : a.dexCap === 0 ? 'heavy' : 'medium');
 
@@ -35,8 +35,11 @@ export function acLine(b: Build, items: Item[] | null, lookup: Lookup): string {
 	return line.charAt(0).toUpperCase() + line.slice(1);
 }
 
-export function isProficient(b: Build, w: Weapon, lookup: Lookup): boolean {
-	if (w.kind === 'simple' || b.options.some((o) => ORDER_TRAINING[o.name]) || entryEffects(b, lookup).some((e) => e.martial)) return true;
+/** Whether they are trained with a weapon, by its entry id. */
+export function isProficient(b: Build, id: string, lookup: Lookup): boolean {
+	const w = lookup(id)?.weapon;
+	if (!w) return false;
+	if (b.bonuses?.weapons?.includes(id) || w.kind === 'simple' || b.options.some((o) => ORDER_TRAINING[o.name]) || entryEffects(b, lookup).some((e) => e.martial)) return true;
 	return b.classes.some((c, i) => {
 		const rules = CLASSES[c.classId];
 		if (i) return !!rules?.multiclassMartial;

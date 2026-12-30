@@ -7,6 +7,9 @@ export const optionKey = (group: string, name: string) => `option:${group}:${nam
 /** Without the detail a stored name can end with: 'Agonizing Blast (Eldritch Blast)' -> 'Agonizing Blast'. */
 const withoutDetail = (key: string) => key.replace(/ \([^()]*\)$/, '');
 
+/** That detail in lower case: 'eldritch blast'. */
+export const detailOf = (name: string) => / \(([^()]*)\)$/.exec(name)?.[1].toLowerCase();
+
 /** Finds entries by id, and class options and weapons by `optionKey`. */
 export function makeLookup(entries: Entry[]): Lookup {
 	const found = new Map<string, Entry>();

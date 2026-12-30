@@ -1,8 +1,8 @@
 // The rules checker (2024 rules). Returns everything it finds: broken rules, and choices nobody has made yet
 // (`missing`). An empty list means the build is legal and complete.
 import { casterOf, entriesOf, finalScores, givers, maxSpellLevel, proficiencyBonus, raisedScores, skillProficiencies, totalLevel } from './calc.ts';
-import { ABILITIES, ABILITY_NAMES, ASI_FEAT, CLASSES, FIXED_OPTIONS, MAGIC_INITIATE, MAGIC_INITIATE_LISTS, PICK_GROUPS, POINT_BUY_COST, SKILLS, STANDARD_ARRAY, SUBCLASS_LEVEL, SUBCLASS_STYLES, canMaster } from './data.ts';
-import { optionKey } from './lookup.ts';
+import { ABILITIES, ABILITY_NAMES, ASI_FEAT, CANTRIP_INVOCATIONS, CLASSES, FIXED_OPTIONS, MAGIC_INITIATE, MAGIC_INITIATE_LISTS, PICK_GROUPS, POINT_BUY_COST, SKILLS, STANDARD_ARRAY, SUBCLASS_LEVEL, SUBCLASS_STYLES, canMaster } from './data.ts';
+import { detailOf, optionKey } from './lookup.ts';
 import type { Ability, Allowed, Build, ClassLevel, Entry, FeatPick, Issue, Lookup, Scores, SpellChoice } from './types.ts';
 
 export interface CheckOptions {
@@ -470,8 +470,18 @@ export function checkBuild(b: Build, lookup: Lookup, opts: CheckOptions = DEFAUL
 			for (const { code, need } of optionNeeds(o, classId, classLevel, picked, lookup)) add(code, `${o.name} needs ${need}${code === 'option-level' ? `, not ${classLevel}` : ''}.`, at);
 			const times = picked.filter((e) => e === o).length;
 			if (!o.repeatable && times > 1) add('option-repeat', `${className}: ${o.name} is picked ${times} times.`, at);
-			if (o.reminder) add('option-confirm', `${o.name}: ${o.reminder}`, at, 'warning');
+			if (o.reminder && !hasCantrips(o, own.filter((x) => x.entry === o).map((x) => x.name))) add('option-confirm', `${o.name}: ${o.reminder}`, at, 'warning');
 		}
+	}
+
+	/** Whether an invocation that improves a cantrip has a different fitting one for each time it's picked. A pick can name its cantrip. */
+	function hasCantrips(o: Entry, picks: string[]): boolean {
+		const fits = CANTRIP_INVOCATIONS[o.id];
+		if (!fits) return false;
+		const known = b.spells.flatMap((p) => (p.classId === 'warlock' ? (lookup(p.spellId) ?? []) : [])).filter((e) => e.level === 0 && fits(e));
+		const names = new Set(known.map((e) => e.name.toLowerCase()));
+		const named = picks.flatMap((name) => detailOf(name) ?? []);
+		return picks.length <= names.size && new Set(named).size === named.length && named.every((name) => names.has(name));
 	}
 
 	function unknownOption(owner: string, group: string, name: string, at: Place) {

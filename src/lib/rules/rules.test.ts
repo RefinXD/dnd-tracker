@@ -363,6 +363,31 @@ test('an invocation can need a level, another invocation, or a word from the DM'
 	assert.deepEqual(warlock(5, 'Agonizing Blast', 'Agonizing Blast'), { broken: [], reminders: ['option-confirm'] });
 });
 
+test('an invocation that improves a cantrip asks nothing once there is a fitting one for each pick', () => {
+	const cantrip = (id: string, name: string, roll: 'attack' | 'con', range: string): Entry => ({ id, type: 'spell', name, level: 0, classes: ['warlock'], range, cantrip: { dice: '1d10', type: 'force', roll } });
+	const invocation = (id: string, name: string): Entry => ({ id, type: 'class-option', name, group: 'invocation', classes: ['warlock'], repeatable: true, reminder: 'needs a cantrip' });
+	const find = makeLookup([
+		...entries,
+		cantrip('blast', 'Eldritch Blast', 'attack', '120 feet'), cantrip('spray', 'Poison Spray', 'con', '30 feet'), cantrip('clap', 'Thunderclap', 'con', '5 feet'),
+		invocation('option-agonizing-blast', 'Agonizing Blast'), invocation('option-repelling-blast', 'Repelling Blast'), invocation('option-eldritch-spear', 'Eldritch Spear'), invocation('own', 'Lessons')
+	]);
+	const asks = (spells: SpellPick[], ...names: string[]) =>
+		checkBuild(paladin({ classes: [{ classId: 'warlock', level: 5 }], options: names.map((name) => ({ classId: 'warlock', group: 'invocation', name })), spells }), find).some((i) => i.code === 'option-confirm');
+	const [blast, spray, clap] = ['blast', 'spray', 'clap'].map((id) => picks('warlock', id));
+
+	assert.equal(asks(blast, 'Agonizing Blast (Eldritch Blast)', 'Repelling Blast', 'Eldritch Spear'), false);
+	assert.equal(asks([], 'Agonizing Blast'), true);
+	assert.equal(asks(picks('warlock', 'c1'), 'Agonizing Blast'), true); // no damage
+	assert.equal(asks(picks('sorcerer', 'blast'), 'Agonizing Blast'), true); // not a warlock's
+	assert.equal(asks(spray, 'Repelling Blast'), true); // a saving throw
+	assert.equal(asks(clap, 'Eldritch Spear'), true); // too close
+	assert.equal(asks(blast, 'Agonizing Blast (Poison Spray)'), true); // names one they don't have
+	assert.equal(asks(blast, 'Agonizing Blast', 'Agonizing Blast'), true);
+	assert.equal(asks([...blast, ...spray], 'Agonizing Blast', 'Agonizing Blast (Poison Spray)'), false);
+	assert.equal(asks([...blast, ...spray], 'Agonizing Blast (Poison Spray)', 'Agonizing Blast (Poison Spray)'), true);
+	assert.equal(asks(blast, 'Lessons'), true);
+});
+
 test('a level an option needs is a level in its own class', () => {
 	const b = paladin({ classes: [{ classId: 'warlock', level: 4 }, { classId: 'paladin', level: 3, subclassId: 'devotion' }], options: ['Pact of the Blade', 'Thirsting Blade'].map((name) => ({ classId: 'warlock', group: 'invocation', name })) });
 	assert.ok(codes(check(b)).includes('option-level'));

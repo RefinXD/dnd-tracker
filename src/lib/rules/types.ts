@@ -94,6 +94,7 @@ export interface Bonuses {
 	hpPerLevel?: number;
 	passive?: Partial<Record<'perception' | 'insight' | 'investigation', number>>;
 	saves?: Partial<Record<Ability, number>>;
+	weapons?: string[]; // entry ids of weapons the DM says they are trained with
 }
 
 /** A problem the DM accepted. It applies only while the problem reads the same. */

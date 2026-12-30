@@ -4,7 +4,7 @@ import type { Content } from '../builder/options.ts';
 import { entriesOf, grantedSpells, type Sheet } from './calc.ts';
 import { ABILITY_NAMES, CLASSES } from './data.ts';
 import { gearOf, isProficient } from './gear.ts';
-import { optionKey } from './lookup.ts';
+import { detailOf, optionKey } from './lookup.ts';
 import type { Ability, ActionKind, Entry, Item, Weapon, Worn } from './types.ts';
 
 export interface Attack {
@@ -127,7 +127,7 @@ export function actionsFor(b: Worn, items: Item[] | null, sheet: Sheet, { lookup
 		const { properties, damage } = w;
 		const monks = martialArts && !w.ranged && (w.kind === 'simple' || properties.includes('light'));
 		const ability = w.ranged ? 'dex' : monks || properties.includes('finesse') ? better : 'str';
-		const trained = isProficient(b, w, lookup);
+		const trained = isProficient(b, item.actsAs ?? item.entryId ?? '', lookup);
 		const bonus = item.bonus ?? 0;
 		const dice = (own: string) => (monks ? best(own, martialArts) : own);
 		const one = damage && dice(damage.dice);
@@ -188,7 +188,7 @@ export function actionsFor(b: Worn, items: Item[] | null, sheet: Sheet, { lookup
 		if (cantrip.beams && tier > 1) notes.push(`${tier} beams`);
 		const [count, sides] = cantrip.dice.split('d');
 
-		const blasts = b.options.filter((o) => o.group === 'invocation' && /^Agonizing Blast\b/.test(o.name)).map((o) => /\((.+)\)$/.exec(o.name)?.[1].toLowerCase());
+		const blasts = b.options.filter((o) => o.group === 'invocation' && /^Agonizing Blast\b/.test(o.name)).map((o) => detailOf(o.name));
 		const agonizing = classId === 'warlock' && blasts.includes(name.toLowerCase());
 		if (classId === 'warlock' && !agonizing && blasts.includes(undefined)) notes.push('Agonizing Blast adds Charisma to one cantrip');
 
