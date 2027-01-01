@@ -7,7 +7,7 @@ import type { PlayNow, ShownPlay } from '#lib/server/party/play.ts';
 const EVERY = 10_000;
 const PATIENCE = 15_000;
 const SHOWN = 8_000; // how long a message stays
-const ENDED = 'Your session has ended. Sign in again.';
+const ENDED = 'Your session has ended.';
 
 type Answer = { ok: true; now: PlayNow & { message?: string } } | { ok: false; message: string; ended?: boolean };
 
