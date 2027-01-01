@@ -18,7 +18,7 @@ const { allow, disallow, reviewBuild } = await import('./core.ts');
 const { changeItem, setAcBonus } = await import('./equipment.ts');
 const { changeBuild, getCharacter, giveCharacter, listParty, setOwner, unclaimed, versionOf } = await import('./store.ts');
 const { dayOf, homeRequests, requestFor } = await import('./request-view.ts');
-const { acceptRequest, changeRequestBuild, discardRequest, openRequest, returnRequest, saveAsDm, saveRequest, sendRequest, takeBackRequest, waitingRequests } = await import('./requests.ts');
+const { acceptRequest, changeRequestBuild, discardRequest, latestSwap, openRequest, returnRequest, saveAsDm, saveRequest, saveSwap, sendRequest, takeBackRequest, waitingRequests } = await import('./requests.ts');
 migrate(db, { migrationsFolder: './drizzle' });
 
 const C = 'test';
@@ -415,6 +415,130 @@ test('the DM can still accept what a removed player sent', () => {
 	removePlayer(C, sam.id);
 	assert.equal(acceptRequest(dm, 'a', version).ok, true);
 	assert.deepEqual(row().build, level4);
+});
+
+// ---- Swaps, which skip the DM
+
+const SWAPPED = 'A spell or mastery swap changed this request. Check it and send it again.';
+const swap = (me: typeof sam, build: unknown = respelled) => saveSwap(me, 'a', { build, version: versionOf(row().build!) });
+const last = () => {
+	const s = latestSwap('a', loadContent(C).lookup);
+	return s && { out: s.out, in: s.in };
+};
+const spellIds = (b: Build) => b.spells.map((p) => p.spellId);
+
+test('the player and the DM swap at once, and nobody else', () => {
+	for (const me of [sam, dm]) {
+		db.delete(changeRequests).run();
+		db.update(characters).set({ build: approved }).run();
+		assert.deepEqual(swap(me), { ok: true });
+		assert.deepEqual(row().build, respelled);
+		assert.deepEqual(requests().map((r) => [r.kind, r.state, r.base, r.proposed]), [['swap', 'approved', approved, respelled]]);
+		assert.ok(Math.abs(latestSwap('a', loadContent(C).lookup)!.at.getTime() - Date.now()) < 5000);
+		assert.deepEqual([last(), open()], [{ out: ['p6'], in: ['p7'] }, null]);
+	}
+	const before = everything();
+	refused(swap(kit, approved), 'not-yours');
+	refused(swap(otherDm, approved), 'gone');
+	assert.deepEqual(everything(), before);
+});
+
+test('what is not a swap is refused, whoever asks', () => {
+	const before = everything();
+	for (const me of [sam, dm]) {
+		refused(swap(me, level4), 'invalid', /can't be saved as a swap/);
+		refused(swap(me, { ...approved, spells: [...approved.spells, ...picks('paladin', 'p7')] }), 'invalid');
+		refused(swap(me, { ...respelled, skills: ['athletics', 'insight'] }), 'invalid');
+		refused(swap(me, 'nonsense'), 'invalid');
+		refused(swap(me, approved), 'nothing');
+	}
+	assert.deepEqual(everything(), before);
+	assert.equal(last(), null);
+});
+
+test('what can not come from the page stays as it was', () => {
+	swap(sam, { ...respelled, name: 'Hacker', bonuses: { ac: 9 }, allowed: [{ code: 'x', message: 'x', reason: 'x' }] });
+	assert.deepEqual(row().build, respelled);
+});
+
+test('a swap from an old page is refused, and the same one twice is fine', () => {
+	assert.equal(saveSwap(sam, 'a', { build: respelled, version: V }).ok, true);
+	assert.equal(saveSwap(sam, 'a', { build: respelled, version: V }).ok, true, 'the first answer can get lost');
+	assert.equal(requests().length, 1);
+	refused(saveSwap(sam, 'a', { build: { ...approved, spells: picks('paladin', 'p3', 'p4', 'p7', 'p6') }, version: V }), 'stale');
+});
+
+test('a swap is carried into the open request, which can still be accepted', () => {
+	for (const me of [sam, dm]) {
+		db.delete(changeRequests).run();
+		db.update(characters).set({ build: approved }).run();
+		const version = send();
+		assert.deepEqual(swap(me), { ok: true });
+		const r = open()!;
+		assert.deepEqual([r.state, r.kind, r.base, r.dmNote], ['submitted', 'level-up', row().build, null]);
+		assert.deepEqual(r.proposed, { ...level4, spells: respelled.spells });
+		refused(acceptRequest(dm, 'a', version), 'stale');
+		assert.deepEqual(acceptRequest(dm, 'a', r.version), { ok: true });
+		assert.deepEqual(row().build, { ...level4, spells: respelled.spells });
+		assert.deepEqual(last(), { out: ['p6'], in: ['p7'] }, 'the level-up is not a swap');
+	}
+});
+
+test('a request the swap breaks goes back to the player', () => {
+	// The request already has another spell where the swapped one was, so now it has one too many.
+	entry(spell('p8', 1, 'paladin'));
+	const full = { ...level4, spells: picks('paladin', 'p3', 'p4', 'p5', 'p8', 'p1') };
+	send(full);
+	assert.equal(swap(dm).ok, true);
+	assert.deepEqual([open()!.state, open()!.dmNote, spellIds(open()!.proposed)], ['returned', SWAPPED, ['p3', 'p4', 'p5', 'p8', 'p1', 'p7']]);
+	assert.deepEqual([shown(sam)!.bySwap, shown(dm)!.bySwap], [true, true]);
+
+	// The player's own work isn't touched by this, and nothing is said about it.
+	db.delete(changeRequests).run();
+	db.update(characters).set({ build: approved }).run();
+	save(full);
+	assert.equal(swap(sam).ok, true);
+	assert.deepEqual([open()!.state, open()!.dmNote], ['draft', null]);
+});
+
+test('without a player there is nobody to give a request back to', () => {
+	entry(spell('p8', 1, 'paladin'));
+	send({ ...level4, spells: picks('paladin', 'p3', 'p4', 'p5', 'p8', 'p1') });
+	removePlayer(C, sam.id);
+	assert.equal(swap(dm).ok, true);
+	assert.deepEqual([open()!.state, shown(dm)!.review!.canAccept], ['submitted', false]);
+});
+
+test('a request with only a swap is saved at once', () => {
+	const version = save(respelled, 'For the crypt');
+	assert.deepEqual(sendRequest(sam, 'a', version), { ok: true });
+	assert.deepEqual(row().build, respelled);
+	assert.equal(open(), null);
+	assert.deepEqual(requests().map((r) => [r.kind, r.state]), [['swap', 'approved']]);
+	assert.deepEqual(home(dm), []);
+});
+
+test('the DM who changes only a swap leaves the same note', () => {
+	assert.deepEqual(saveAsDm(dm, 'a', { build: respelled, version: V }), { ok: true });
+	assert.deepEqual(last(), { out: ['p6'], in: ['p7'] });
+	assert.deepEqual(saveAsDm(dm, 'a', { build: { ...respelled, skills: ['athletics', 'insight'] }, version: versionOf(respelled) }), { ok: true });
+	assert.equal(requests().length, 1, 'another change is no swap');
+});
+
+test('a swap drops what the DM allowed and nothing needs any more', () => {
+	const strange = { ...approved, spells: picks('paladin', 'p3', 'p4', 'p5', 'w1') }; // w1 isn't a paladin's
+	const build = allow(strange, reviewBuild(strange, loadContent(C).lookup).problems[0], 'A gift');
+	db.update(characters).set({ build }).run();
+	assert.equal(swap(sam, { ...build, spells: approved.spells }).ok, true);
+	assert.deepEqual(row().build, approved);
+});
+
+test('only the latest swap is shown', () => {
+	swap(sam);
+	swap(dm, approved);
+	assert.deepEqual(last(), { out: ['p7'], in: ['p6'] });
+	character('b');
+	assert.equal(latestSwap('b', loadContent(C).lookup), null);
 });
 
 // ---- What the character carries

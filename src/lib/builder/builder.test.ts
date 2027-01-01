@@ -9,6 +9,7 @@ import { choicesFor, type Field } from './choices.ts';
 import { addLevel, removeClass, setField, type Edited } from './edits.ts';
 import { makeContent } from './options.ts';
 import { readBuild } from './read.ts';
+import { carrySwap, swapBetween, swapFields, swapText } from './swaps.ts';
 
 const content = makeContent([
 	...entries,
@@ -1084,4 +1085,111 @@ test('what the stored draft already has stays readable after a change to the lib
 	const gone = makeContent(content.catalog.filter((e) => e.id !== 'human'));
 	const human: Build = { ...druid3, speciesId: 'human' };
 	assert.deepEqual([readBuild(sent(human), druid3, gone).ok, readBuild(sent(human), druid3, gone, human).ok], [false, true]);
+});
+
+// ---- Swaps, which skip the DM
+
+const swapIn = (b: Build, out: string, into: string): Build => ({ ...b, spells: b.spells.map((p) => (p.spellId === out && p.classId ? { ...p, spellId: into } : p)) });
+const prepare = (b: Build, ...ids: string[]): Build => ({ ...b, spells: b.spells.map((p) => (p.classId === 'wizard' && lookup(p.spellId)?.level ? { ...p, prepared: ids.includes(p.spellId) } : p)) });
+const between = (before: Build, after: Build) => swapBetween(before, after, lookup);
+const wizard3 = wizard();
+const paladin3 = paladin();
+
+test('which fields can be swapped', () => {
+	assert.deepEqual(swapFields(druid3), ['prepared.druid']);
+	assert.deepEqual(swapFields(wizard3), ['prepared.wizard']);
+	assert.deepEqual(swapFields(paladin3), ['prepared.paladin', 'options.paladin.weapon-mastery']);
+	assert.deepEqual(swapFields(knight), ['options.fighter.weapon-mastery'], 'an Eldritch Knight learns spells at a level');
+	assert.deepEqual(swapFields(warlock5), []);
+	for (const b of [druid3, wizard3, paladin3, fighter4]) for (const name of swapFields(b)) assert.ok(names(b).includes(name), name);
+});
+
+test('a prepared spell, a spell from the book and a mastery can be swapped', () => {
+	assert.deepEqual(between(druid3, swapIn(druid3, 'w1', 'w8')), { out: ['w1'], in: ['w8'] });
+	assert.deepEqual(between(druid3, swapIn(swapIn(druid3, 'w1', 'w8'), 'w2', 'moonlight')), { out: ['w1', 'w2'], in: ['w8', 'moonlight'] });
+	assert.deepEqual(between(wizard3, prepare(wizard3, 'w1', 'w2', 'w3', 'w4', 'w5', 'w7')), { out: ['w6'], in: ['w7'] });
+	const both = { ...swapIn(paladin3, 'p6', 'p1'), options: mastery('paladin', 'Longsword', 'Rapier') };
+	assert.deepEqual(between(paladin3, both), { out: ['p6', 'Javelin'], in: ['p1', 'Rapier'] });
+});
+
+test('filling an empty place is a swap, and leaving one is not', () => {
+	const short = { ...druid3, spells: picks('druid', 'c1', 'c2', 'w1', 'w2', 'w3', 'w4') };
+	assert.deepEqual(between(short, { ...short, spells: [...short.spells, ...picks('druid', 'w5')] }), { out: [], in: ['w5'] }, 'one of two');
+	assert.deepEqual(between(short, druid3), { out: [], in: ['w5', 'w6'] });
+	assert.deepEqual(between(short, swapIn(short, 'w1', 'w8')), { out: ['w1'], in: ['w8'] }, 'what was open stays open');
+	assert.equal(between(druid3, short), null);
+	assert.equal(between(short, { ...short, spells: short.spells.slice(0, -1) }), null, 'one more open');
+	assert.equal(between(paladin3, { ...paladin3, options: mastery('paladin', 'Longsword') }), null);
+});
+
+test('anything else needs the DM', () => {
+	const swapped = swapIn(druid3, 'w1', 'w8');
+	const others: Record<string, [Build, Build]> = {
+		nothing: [druid3, druid3],
+		'another order': [druid3, { ...druid3, spells: [...druid3.spells].reverse() }],
+		'a cantrip': [druid3, swapIn(druid3, 'c1', 'c3')],
+		"a bard's spell": [brokenFighter, { ...brokenFighter, spells: brokenFighter.spells.map((p) => (p.classId === 'bard' ? { ...p, spellId: 'hold' } : p)) }],
+		"a knight's spell": [knight, swapIn(knight, 'w1', 'w2')],
+		'a spell for the book': [wizard3, { ...wizard3, spells: [...wizard3.spells, ...picks('wizard', 'w12')] }],
+		'another spell in the book': [wizard3, swapIn(wizard3, 'w1', 'w12')],
+		'a swap and a skill': [druid3, { ...swapped, skills: ['nature', 'insight'] }],
+		'a swap and a level': [druid3, { ...swapped, classes: druid4.classes }],
+		'a swap and a cantrip': [druid3, swapIn(swapped, 'c1', 'c3')],
+		'an option that is no mastery': [druid3, { ...druid3, options: [{ classId: 'druid', group: 'primal-order', name: 'Magician' }] }],
+		'one too many': [druid3, { ...druid3, spells: [...druid3.spells, ...picks('druid', 'w8')] }],
+		'a spell of another class': [druid3, swapIn(druid3, 'w1', 'p1')],
+		'a spell that is too high': [wizard3, swapIn(wizard3, 'w1', 'fireball')],
+		'the same spell twice': [druid3, swapIn(druid3, 'w1', 'w2')],
+		'a weapon nobody knows': [paladin3, { ...paladin3, options: mastery('paladin', 'Longsword', 'Laser Sword') }],
+		'a spell nobody knows': [druid3, swapIn(druid3, 'w1', 'nope')]
+	};
+	for (const [what, [before, after]] of Object.entries(others)) assert.equal(between(before, after), null, what);
+});
+
+test('what was wrong before does not stop a swap', () => {
+	const skilled = { ...druid3, skills: ['nature'], spells: [...druid3.spells, ...picks('druid', 'p1')] }; // a skill is open, and one spell too many, from another list
+	assert.deepEqual(between(skilled, swapIn(skilled, 'w1', 'w8')), { out: ['w1'], in: ['w8'] });
+	assert.deepEqual(between(skilled, { ...skilled, spells: druid3.spells }), { out: ['p1'], in: [] });
+	assert.equal(between(skilled, { ...skilled, spells: [...skilled.spells, ...picks('druid', 'w8')] }), null, 'one more too many');
+	// What the DM allowed covers exactly that, and the page can't add to it.
+	const [issue] = checkBuild(skilled, lookup).filter((i) => i.code === 'spell-count');
+	const allowed = [{ code: issue.code, message: issue.message, reason: 'A gift' }];
+	assert.ok(between({ ...skilled, allowed }, swapIn({ ...skilled, allowed }, 'w1', 'w8')));
+	assert.equal(between(druid3, { ...skilled, skills: druid3.skills, allowed }), null);
+});
+
+test('a swap is carried into a request, and the rest of the request stays', () => {
+	const carry = (before: Build, after: Build, request: Build) => carrySwap(before, after, request, lookup);
+	const after = swapIn(druid3, 'w1', 'w8');
+	const levelled = withFeat(feat4('war-caster', { asi: { wis: 1 } }), { spells: [...druid4.spells, ...picks('druid', 'c3', 'moonlight')] });
+	const carried = carry(druid3, after, levelled);
+	assert.deepEqual(change(levelled, carried, 'Druid prepared spells'), [['w1', 'w8']]);
+	assert.equal(choices(levelled, carried).length, 1);
+	assert.deepEqual(carry(druid3, after, carried), carried, 'once is enough');
+
+	const had = { ...druid4, spells: [...druid4.spells, ...picks('druid', 'w8')] }; // the request had it already
+	assert.deepEqual(spellsOf(carry(druid3, after, had), { classId: 'druid' }).filter((id) => id === 'w8' || id === 'w1'), ['w8']);
+	const gone = swapIn(druid4, 'w1', 'moonlight'); // the request had already taken w1 out
+	assert.deepEqual(spellsOf(carry(druid3, after, gone), { classId: 'druid' }).filter((id) => ['w1', 'w8', 'moonlight'].includes(id)), ['moonlight', 'w8']);
+
+	const other = paladin({ classes: [{ classId: 'fighter', level: 1 }], options: [], spells: [] });
+	assert.deepEqual(carry(druid3, after, other), other, 'a class the request no longer has');
+	const armed = { ...paladin3, options: mastery('paladin', 'Rapier', 'Javelin') };
+	assert.deepEqual(carry(paladin3, armed, { ...paladin3, skills: [] }).options.map((o) => o.name).sort(), ['Javelin', 'Rapier']);
+});
+
+test('a wizard swap carries over what is prepared, not what is in the book', () => {
+	const after = prepare(wizard3, 'w2', 'w3', 'w4', 'w5', 'w6', 'w7');
+	const grown = { ...wizard4, spells: [...wizard4.spells, ...picks('wizard', 'w12').map((p) => ({ ...p, prepared: false }))] };
+	const carried = carrySwap(wizard3, after, grown, lookup);
+	assert.deepEqual(buildChanges(grown, carried, lookup).choices, [{ label: 'Wizard prepared spells', before: 'w1', after: 'w7' }]);
+	const without = { ...grown, spells: grown.spells.filter((p) => p.spellId !== 'w7') };
+	assert.ok(!carrySwap(wizard3, after, without, lookup).spells.some((p) => p.spellId === 'w7'), 'the request took it out of the book');
+});
+
+test('a swap in words', () => {
+	assert.equal(swapText({ out: ['Barkskin'], in: ['Moonbeam'] }), 'Moonbeam for Barkskin');
+	assert.equal(swapText({ out: ['A', 'B'], in: ['C', 'D', 'E'] }), 'C, D and E for A and B');
+	assert.equal(swapText({ out: [], in: ['Moonbeam'] }), 'added Moonbeam');
+	assert.equal(swapText({ out: ['Barkskin'], in: [] }), 'took out Barkskin');
 });
