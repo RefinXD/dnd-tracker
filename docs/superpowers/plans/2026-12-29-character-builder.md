@@ -40,7 +40,7 @@ differ, the newer one counts: armor class is always calculated, and armor lives 
 2 ─┴─ 3 ── A ─┴─ B ─┘          └─ C ─┘
 ```
 
-PRs 1 to 6, A and B are merged.
+PRs 1 to 7, A, B and D are merged.
 
 - PRs 1 and 2 run side by side from `main`: they share no file. So do 3 and 4, once 1 and 2 are done.
 - Side by side: 5 and A, 6 and B, 8 and C. A, 6 and C each add a migration, so they never run together. 6 and B both touch
@@ -730,17 +730,25 @@ ITEM_ACTIONS: Record<string, ActionTag[]>; NO_ITEM_ACTION: string[]; UNSAID: str
 **Consumes:** PRs 4 to 7.
 **Produces:** `/characters/<id>/change?mode=level` and `?mode=change`; form actions `save`, `send`, `discard`, `apply` (the DM).
 
-- [ ] **Load.** 404 for anyone but the character's player and the DM, for drafts, and for the sample. Send the player back to the sheet if their request is `submitted`, and the DM if any request is open. Data: `base`, `proposed`, `version`, `playerNote`, `dmNote`, `entries: builderEntries(...)`, `dm`, `mode`.
-- [ ] **State.** The numbers use what the character wears: `computeSheet` and `buildChanges` get `wear(build, items, lookup)`. `content = makeContent(entries)`; `now` starts as `proposed`, or as `addLevel(base, class)` for `mode=level`, where the class is the only one, or chosen first when there are several. `choicesFor`, `computeSheet` and `buildChanges` are `$derived`. Each input calls `setField` with `base`, or a corrected split moves the final scores. The page takes the `version` that each save gives back.
-- [ ] **Sections** as in the design's sketch: with `mode=level`, fresh or open ones first, marked **New**, and the rest under "Everything else". `SectionCard` shows "n of m chosen". Spell lists use `SpellPicker.svelte`, and the page includes `SpellPanel.svelte` (see the [spell traits design](../specs/2026-12-29-spell-traits-and-side-window-design.md)). `suggest` shows the draft form's link to suggest an entry.
-- [ ] **Removed picks:** a message above the sections, "Removed: Alert, because Orc gives no origin feat.", with **Undo**, which restores the build from before that change. It has `role="status"` and stays until the next change.
-- [ ] **Saving** one second after the last change, one save at a time, always with the latest version. States: "Saving…", "Saved 14:02", "Not saved. Trying again…" (every 10 seconds, and on the browser's `online` event), and for `stale` the message with a **Reload** button and no more saving. A redirect to `/login` shows "Your session has ended. Sign in in another tab, then come back here." Leaving with unsaved work asks first. The DM's page doesn't save by itself.
-- [ ] **Note:** "Note for the DM (optional)", at most 1,000 characters, saved with the changes. A returned request shows the DM's note at the top.
-- [ ] **Sending** saves first. With something open or broken it asks: "3 things are still open or against the rules. Send it anyway?" **Discard** asks: "Discard your changes? This can't be undone." The DM gets **Apply** instead, which shows `ChangesTable` first.
-- [ ] **A rule the DM breaks on purpose:** `saveAsDm` takes no `allowed` from the page, so a new rule problem gives `blocked`, and there is no request to allow it on. Add an input that only the DM has, with a reason for each problem, and let `saveAsDm` allow exactly those.
-- [ ] **Sheet buttons** for the player and the DM: **Level up** (not at level 20) and **Change something**, or the request's state: **Continue your changes**, or "Waiting for the DM". Remove "and can only be filled in once the character builder is there" from the draft text.
-- [ ] **Live.** On a copy with accepted characters, at 375 and 1280 pixels wide, light and dark: level up a druid, a fighter and a wizard to 4; change a species and undo it; leave and come back. **Review focus 2:** stop the server during an edit, start it again, and the work is saved. Every control has a label and works with the keyboard. No console errors.
-- [ ] **Perf.** In the browser, from an input to the updated page: slowest 5% of 50 changes under 50 ms on the DM's PC.
+**As built:**
+- **Saving** is `AutoSave` in `src/lib/builder/autosave.ts`, tested without a page. When only the server's answer got lost, it sends
+  the same work again to learn its version, before anything newer. Otherwise the next save would look like another tab's.
+- **What the page holds** is `Work` in `src/lib/characters/builder/work.svelte.ts`: the build, one step back, and what is open or broken.
+- **`saveAsDm` takes `allow`:** a reason for each rule the DM breaks. It counts only for a problem the change really has.
+- **Level-up with several classes:** the player picks the class first. Another pick starts again from the approved build, with **Undo**.
+- **The DM's Apply** has no step of its own before it: what changes is always shown right above the button.
+
+- [x] **Load.** 404 for anyone but the character's player and the DM, for drafts, and for the sample. Send the player back to the sheet if their request is `submitted`, and the DM if any request is open. Data: `base`, `proposed`, `version`, `playerNote`, `dmNote`, `entries: builderEntries(...)`, `dm`, `mode`.
+- [x] **State.** The numbers use what the character wears: `computeSheet` and `buildChanges` get `wear(build, items, lookup)`. `content = makeContent(entries)`; `now` starts as `proposed`, or as `addLevel(base, class)` for `mode=level`, where the class is the only one, or chosen first when there are several. `choicesFor`, `computeSheet` and `buildChanges` are `$derived`. Each input calls `setField` with `base`, or a corrected split moves the final scores. The page takes the `version` that each save gives back.
+- [x] **Sections** as in the design's sketch: with `mode=level`, fresh or open ones first, marked **New**, and the rest under "Everything else". `SectionCard` shows "n of m chosen". Spell lists use `SpellPicker.svelte`, and the page includes `SpellPanel.svelte` (see the [spell traits design](../specs/2026-12-29-spell-traits-and-side-window-design.md)). `suggest` shows the draft form's link to suggest an entry.
+- [x] **Removed picks:** a message above the sections, "Removed: Alert, because Orc gives no origin feat.", with **Undo**, which restores the build from before that change. It has `role="status"` and stays until the next change.
+- [x] **Saving** one second after the last change, one save at a time, always with the latest version. States: "Saving…", "Saved 14:02", "Not saved. Trying again…" (every 10 seconds, and on the browser's `online` event), and for `stale` the message with a **Reload** button and no more saving. A redirect to `/login` shows "Your session has ended. Sign in in another tab, then come back here." Leaving with unsaved work asks first. The DM's page doesn't save by itself.
+- [x] **Note:** "Note for the DM (optional)", at most 1,000 characters, saved with the changes. A returned request shows the DM's note at the top.
+- [x] **Sending** saves first. With something open or broken it asks: "3 things are still open or against the rules. Send it anyway?" **Discard** asks: "Discard your changes? This can't be undone." The DM gets **Apply** instead, which shows `ChangesTable` first.
+- [x] **A rule the DM breaks on purpose:** `saveAsDm` takes no `allowed` from the page, so a new rule problem gives `blocked`, and there is no request to allow it on. Add an input that only the DM has, with a reason for each problem, and let `saveAsDm` allow exactly those.
+- [x] **Sheet buttons** for the player and the DM: **Level up** (not at level 20) and **Change something**, or the request's state: **Continue your changes**, or "Waiting for the DM". Remove "and can only be filled in once the character builder is there" from the draft text.
+- [x] **Live.** On a copy with accepted characters, at 375 and 1280 pixels wide, light and dark: level up a druid, a fighter and a wizard to 4; change a species and undo it; leave and come back. **Review focus 2:** stop the server during an edit, start it again, and the work is saved. Every control has a label and works with the keyboard. No console errors.
+- [x] **Perf.** In the browser, from an input to the updated page: slowest 5% of 50 changes under 50 ms on the DM's PC.
 - [ ] **The DM looks before it merges.** Screenshots, and the running app on the copy.
 
 ---

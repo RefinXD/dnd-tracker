@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { ABILITIES, ABILITY_NAMES } from '#lib/rules/data.ts';
 	import { tick } from 'svelte';
+	import { page } from '$app/state';
 	import { enhance } from '$app/forms';
 	import Mark, { PROFICIENCY, type Proficiency } from '#lib/characters/Mark.svelte';
 	import ChangesTable from '#lib/characters/builder/ChangesTable.svelte';
@@ -64,6 +65,12 @@
 		</div>
 		<div class="lvl"><span class="mut small">Level</span><b class="figure">{s.level}</b></div>
 	</section>
+	{#if data.canChange && !data.request}
+		<div class="change">
+			{#if s.level < 20}<a class="button" href="/characters/{page.params.id}/change?mode=level">Level up</a>{/if}
+			<a class="button" href="/characters/{page.params.id}/change">Change something</a>
+		</div>
+	{/if}
 
 	{#if !filling && form && 'problem' in form}<p class="bad" role="alert">{form.problem}</p>{/if}
 	{#if !filling && form && 'done' in form}<p class="card" role="status" bind:this={status} tabindex="-1">{form.done}</p>{/if}
@@ -103,7 +110,7 @@
 						{@render player(d.state === 'submitted' ? 'Accept it, played by' : 'Or accept it as it is, played by')}
 						<button class={{ primary: d.state === 'submitted' || !r.toSettle.length }}>Accept</button>
 					</form>
-					{#if r.toSettle.length}<p class="mut small">If you accept it now, what's left to settle stays listed, and can only be filled in once the character builder is there.</p>{/if}
+					{#if r.toSettle.length}<p class="mut small">If you accept it now, what's left to settle stays listed. The player can fill it in later with Change something.</p>{/if}
 				{:else}
 					<p>Before you accept it, resolve or allow {[r.differences.length && counted(r.differences.length, 'difference'), r.problems.length && counted(r.problems.length, 'rule problem')].filter(Boolean).join(' and ')}.</p>
 				{/if}
@@ -284,6 +291,8 @@
 	h3 { margin: 16px 0 4px; }
 	.head { display: flex; gap: 16px; justify-content: space-between; align-items: center; }
 	.head p { margin-top: 4px; }
+	.change { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+	.change .button { height: 44px; }
 	.lvl { flex: none; display: grid; justify-items: center; padding: 8px 20px; border: 1px solid var(--rule); border-radius: 12px; }
 
 	[role='status'], [role='alert'] { margin-top: 16px; }

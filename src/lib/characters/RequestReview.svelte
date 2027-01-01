@@ -1,6 +1,7 @@
 <script lang="ts">
 	// A request to change an accepted character: the DM decides on it here, and its player sees how it stands.
 	import { enhance } from '$app/forms';
+	import { page } from '$app/state';
 	import type { ShownRequest } from '#lib/server/party/request-view.ts';
 	import ChangesTable from './builder/ChangesTable.svelte';
 	import ReviewLists from './ReviewLists.svelte';
@@ -69,6 +70,7 @@
 		{#if r.state === 'submitted'}
 			<form method="POST" action="?/takeBackRequest" {@attach answers}><button>Take it back</button></form>
 		{:else}
+			<a class="button primary go" href="/characters/{page.params.id}/change">Continue your changes</a>
 			{@render discard('What you chose will be lost.')}
 		{/if}
 	{/if}
@@ -109,6 +111,7 @@
 	.pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 	.row { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
 	.middle { align-items: center; }
+	.go { justify-self: start; height: 44px; }
 	.row label { flex: 0 1 460px; min-width: 0; }
 	.part { border-top: 1px solid var(--line); padding-top: 16px; }
 	button { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }

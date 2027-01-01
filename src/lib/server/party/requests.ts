@@ -5,10 +5,10 @@ import { isDeepStrictEqual } from 'node:util';
 import { and, asc, desc, eq, isNull, or } from 'drizzle-orm';
 import { buildChanges } from '../../builder/changes.ts';
 import { readBuild } from '../../builder/read.ts';
-import type { Build, Item, Lookup } from '../../rules/types.ts';
+import type { Allowed, Build, Item, Lookup } from '../../rules/types.ts';
 import { loadContent } from '../content.ts';
 import { db, schema } from '../db/index.ts';
-import { dropUnusedAllowed, reviewBuild } from './core.ts';
+import { allow, dropUnusedAllowed, readReason, reviewBuild } from './core.ts';
 import { acChange, acOf } from './equipment.ts';
 import { getCharacter, OPEN_REQUEST, openRequests, versionOf, type Me } from './store.ts';
 
@@ -206,8 +206,11 @@ function approve(did: string, before: { build: Build; items: Item[] | null }, af
 	return { build: dropUnusedAllowed(after, lookup), ...acChange(did, was, is) };
 }
 
-/** A change by the DM, which needs nobody's approval. `version` is of the approved build. */
-export function saveAsDm(me: Me, characterId: string, input: { build: unknown; version: string }): { ok: true } | Refused {
+/**
+ * A change by the DM, which needs nobody's approval. `version` is of the approved build. `allow` has a reason for each rule
+ * the DM breaks on purpose: it counts only for a problem that the change really has.
+ */
+export function saveAsDm(me: Me, characterId: string, input: { build: unknown; version: string; allow?: Allowed[] }): { ok: true } | Refused {
 	return db.transaction((tx) => {
 		const c = find(me, characterId, 'dm');
 		if (!c.ok) return c;
@@ -217,8 +220,14 @@ export function saveAsDm(me: Me, characterId: string, input: { build: unknown; v
 		const read = readBuild(input.build, c.build, content);
 		if (!read.ok) return refuse('invalid', read.problem);
 		if (looksSame(c.build, read.build, content.lookup)) return NOTHING;
-		if (!reviewBuild(read.build, content.lookup, null, c.items).canAccept) return BLOCKED;
-		tx.update(characters).set({ ...approve('changed by the DM', c, read.build, content.lookup), updatedAt: new Date() }).where(eq(characters.id, characterId)).run();
+		let build = read.build;
+		for (const { code, message, reason } of input.allow ?? []) {
+			const because = readReason(reason);
+			const issue = reviewBuild(build, content.lookup, null, c.items).problems.find((i) => i.code === code && i.message === message);
+			if (issue && because) build = allow(build, issue, because);
+		}
+		if (!reviewBuild(build, content.lookup, null, c.items).canAccept) return BLOCKED;
+		tx.update(characters).set({ ...approve('changed by the DM', c, build, content.lookup), updatedAt: new Date() }).where(eq(characters.id, characterId)).run();
 		return { ok: true };
 	});
 }
