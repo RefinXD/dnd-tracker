@@ -361,6 +361,19 @@ test('the DM changes a character at once', () => {
 	assert.equal(requests().length, 0);
 });
 
+test('the DM can break a rule on purpose, with a reason for exactly that rule', () => {
+	const [problem] = reviewBuild(broken, loadContent(C).lookup).problems;
+	const { code, message } = problem;
+	const as = (allow: unknown) => saveAsDm(dm, 'a', { build: broken, version: V, allow: allow as [] });
+	for (const allow of [[], [{ code, message, reason: ' ' }], [{ code, message, reason: 'x'.repeat(301) }], [{ code, message, reason: 5 }], [{ code, message: 'Another problem.', reason: 'Fine' }]]) refused(as(allow), 'blocked');
+	assert.deepEqual(row().build, approved);
+
+	assert.deepEqual(as([{ code, message, reason: ' A gift ' }, { code: 'points', message: 'Not a problem here.', reason: 'Fine' }]), { ok: true });
+	assert.deepEqual(row().build!.allowed, [{ code, message, reason: 'A gift' }]);
+	assert.ok(reviewBuild(row().build!, loadContent(C).lookup).canAccept);
+	refused(saveAsDm(sam, 'a', { build: broken, version: versionOf(row().build!), allow: [{ code, message, reason: 'Please' }] }), 'not-yours');
+});
+
 test('an open request keeps the approved build as it is', () => {
 	for (const state of ['draft', 'submitted', 'returned'] as const) {
 		if (state === 'draft') save(level4);
