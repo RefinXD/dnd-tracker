@@ -185,7 +185,7 @@
 <a href="/characters/{start.id}" class="back">← {start.name}</a>
 <h1>{title}</h1>
 <p class="mut intro">
-	{#if start.swapping}It counts as soon as you save it.{start.dm ? '' : ' The DM doesn’t have to approve it.'}{start.carried ? ' The open request gets the same swap.' : ''}
+	{#if start.swapping}Untick one to make room for another. It counts as soon as you save it.{start.dm ? '' : ' The DM doesn’t have to approve it.'}{start.carried ? ' The open request gets the same swap.' : ''}
 	{:else if start.dm}Your changes apply as soon as you confirm them at the bottom.{:else}The DM looks at it before anything changes on the sheet. You can leave and come back: your work is saved.{/if}
 	{#if leveling && fresh.length}<b>{chosen} of {fresh.length} new choices made.</b>{/if}
 </p>

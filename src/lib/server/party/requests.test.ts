@@ -426,10 +426,8 @@ test('the DM can still accept what a removed player sent', () => {
 
 const SWAPPED = 'A spell or mastery swap changed this request. Check it and send it again.';
 const swap = (me: typeof sam, build: unknown = respelled) => saveSwap(me, 'a', { build, version: versionOf(row().build!) });
-const last = () => {
-	const s = latestSwap('a', loadContent(C).lookup);
-	return s && { out: s.out, in: s.in };
-};
+/** What the latest swap took out and brought in. */
+const last = () => latestSwap('a', loadContent(C).lookup)?.swaps.map((s) => [s.out, s.in]) ?? null;
 const spellIds = (b: Build) => b.spells.map((p) => p.spellId);
 
 test('the player and the DM swap at once, and nobody else', () => {
@@ -440,7 +438,7 @@ test('the player and the DM swap at once, and nobody else', () => {
 		assert.deepEqual(row().build, respelled);
 		assert.deepEqual(requests().map((r) => [r.kind, r.state, r.base, r.proposed]), [['swap', 'approved', approved, respelled]]);
 		assert.ok(Math.abs(latestSwap('a', loadContent(C).lookup)!.at.getTime() - Date.now()) < 5000);
-		assert.deepEqual([last(), open()], [{ out: ['p6'], in: ['p7'] }, null]);
+		assert.deepEqual([last(), open()], [[[['p6'], ['p7']]], null]);
 	}
 	const before = everything();
 	refused(swap(kit, approved), 'not-yours');
@@ -485,7 +483,7 @@ test('a swap is carried into the open request, which can still be accepted', () 
 		refused(acceptRequest(dm, 'a', version), 'stale');
 		assert.deepEqual(acceptRequest(dm, 'a', r.version), { ok: true });
 		assert.deepEqual(row().build, { ...level4, spells: respelled.spells });
-		assert.deepEqual(last(), { out: ['p6'], in: ['p7'] }, 'the level-up is not a swap');
+		assert.deepEqual(last(), [[['p6'], ['p7']]], 'the level-up is not a swap');
 	}
 });
 
@@ -525,7 +523,7 @@ test('a request with only a swap is saved at once', () => {
 
 test('the DM who changes only a swap leaves the same note', () => {
 	assert.deepEqual(saveAsDm(dm, 'a', { build: respelled, version: V }), { ok: true });
-	assert.deepEqual(last(), { out: ['p6'], in: ['p7'] });
+	assert.deepEqual(last(), [[['p6'], ['p7']]]);
 	assert.deepEqual(saveAsDm(dm, 'a', { build: reskilled, version: versionOf(respelled) }), { ok: true });
 	assert.equal(requests().length, 1, 'another change is no swap');
 });
@@ -541,7 +539,7 @@ test('a swap drops what the DM allowed and nothing needs any more', () => {
 test('only the latest swap is shown', () => {
 	swap(sam);
 	swap(dm, approved);
-	assert.deepEqual(last(), { out: ['p7'], in: ['p6'] });
+	assert.deepEqual(last(), [[['p7'], ['p6']]]);
 	character('b');
 	assert.equal(latestSwap('b', loadContent(C).lookup), null);
 });

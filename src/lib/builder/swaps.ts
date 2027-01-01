@@ -8,7 +8,7 @@ import { buildChanges } from './changes.ts';
 const PREPARES = ['cleric', 'druid', 'paladin', 'ranger', 'wizard'];
 const MASTERY = 'weapon-mastery';
 
-/** The names of what was taken out and of what came in. */
+/** The names of what was taken out of one list, and of what came in. */
 export interface Swap {
 	out: string[];
 	in: string[];
@@ -60,18 +60,17 @@ function movesBetween(before: Build, after: Build, lookup: Lookup): Move[] {
 	});
 }
 
-/** What was swapped between two builds, by name. Says nothing about whether that is allowed. */
-export function swapped(before: Build, after: Build, lookup: Lookup): Swap {
-	const moves = movesBetween(before, after, lookup);
+/** What was swapped between two builds, for each list that changed. Says nothing about whether that is allowed. */
+export function swapped(before: Build, after: Build, lookup: Lookup): Swap[] {
 	const names = (list: Pick[]) => list.map((p) => lookup(p.key)?.name ?? p.name);
-	return { out: moves.flatMap((m) => names(m.out)), in: moves.flatMap((m) => names(m.in)) };
+	return movesBetween(before, after, lookup).map((m) => ({ out: names(m.out), in: names(m.in) }));
 }
 
 /**
  * The swap between two builds. Null when there is none, when anything else is different too, or when it breaks a rule or
  * leaves a place empty. What was wrong before doesn't matter.
  */
-export function swapBetween(before: Build, after: Build, lookup: Lookup): Swap | null {
+export function swapBetween(before: Build, after: Build, lookup: Lookup): Swap[] | null {
 	const moves = movesBetween(before, after, lookup);
 	// The checker only reminds of a weapon it doesn't know, for the DM to look at.
 	if (!moves.length || moves.some((m) => m.in.some((p) => !lookup(p.key)))) return null;
@@ -131,8 +130,6 @@ const COUNTED: Record<string, ((i: Issue) => string) | undefined> = {
 };
 
 const listOf = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names.join(''));
-/** "Moonbeam for Barkskin" */
-export function swapText({ out, in: fresh }: Swap): string {
-	if (!fresh.length) return `took out ${listOf(out)}`;
-	return out.length ? `${listOf(fresh)} for ${listOf(out)}` : `added ${listOf(fresh)}`;
-}
+/** "Moonbeam for Barkskin; Rapier for Javelin" */
+export const swapText = (swaps: Swap[]) =>
+	swaps.map(({ out, in: fresh }) => (!fresh.length ? `took out ${listOf(out)}` : out.length ? `${listOf(fresh)} for ${listOf(out)}` : `added ${listOf(fresh)}`)).join('; ');

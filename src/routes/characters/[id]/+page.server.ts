@@ -84,7 +84,7 @@ export const load = (({ locals, params, url }) => {
 		dm,
 		canChange,
 		swap: swaps.length ? swapTitle(swaps) : null,
-		lastSwap: lastSwap && `Last swap, ${dateOf(lastSwap.at)}: ${swapText(lastSwap)}.`,
+		lastSwap: lastSwap && `Last swap, ${dateOf(lastSwap.at)}: ${swapText(lastSwap.swaps)}.`,
 		tipsHidden: hiddenHelp(me.id).includes('tips'),
 		importedFrom: imported?.from,
 		people: dm ? members(me.campaignId) : [],

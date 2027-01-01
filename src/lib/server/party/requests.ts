@@ -295,7 +295,7 @@ function storeSwap(tx: Pick<typeof db, 'insert' | 'update'>, characterId: string
 }
 
 /** The last swap of an accepted character, which everyone who sees the sheet may see. */
-export function latestSwap(characterId: string, lookup: Lookup): ({ at: Date } & Swap) | null {
+export function latestSwap(characterId: string, lookup: Lookup): { at: Date; swaps: Swap[] } | null {
 	const row = db
 		.select({ at: changeRequests.decidedAt, base: changeRequests.base, proposed: changeRequests.proposed })
 		.from(changeRequests)
@@ -303,5 +303,5 @@ export function latestSwap(characterId: string, lookup: Lookup): ({ at: Date } &
 		.orderBy(desc(changeRequests.decidedAt), desc(sql`rowid`)) // two can have the same second
 		.limit(1)
 		.get();
-	return row ? { at: row.at!, ...swapped(row.base!, row.proposed, lookup) } : null;
+	return row ? { at: row.at!, swaps: swapped(row.base!, row.proposed, lookup) } : null;
 }
