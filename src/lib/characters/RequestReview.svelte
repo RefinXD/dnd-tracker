@@ -63,7 +63,7 @@
 		{#if r.state === 'submitted'}
 			<p>You sent it {r.sent}, and the DM is looking at it. Until they accept it, the sheet below stays as it is.</p>
 		{:else if r.state === 'returned'}
-			<p class="pre">{#if !r.bySwap}<b>The DM returned it:</b>{/if} {r.dmNote}</p>
+			<p class="pre">{#if !r.bySwap}<b>The DM returned it:</b>{' '}{/if}{r.dmNote}</p>
 		{:else}
 			<p>You haven't sent this to the DM yet.</p>
 		{/if}

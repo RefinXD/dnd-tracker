@@ -190,7 +190,7 @@
 	{#if leveling && fresh.length}<b>{chosen} of {fresh.length} new choices made.</b>{/if}
 </p>
 <noscript><p class="bad">This page needs JavaScript.</p></noscript>
-{#if start.dmNote}<p class="card pre">{#if !start.bySwap}<b>The DM returned it:</b>{/if} {start.dmNote}</p>{/if}
+{#if start.dmNote}<p class="card pre">{#if !start.bySwap}<b>The DM returned it:</b>{' '}{/if}{start.dmNote}</p>{/if}
 
 {#if picking}
 	<label class="level">Take the level in
@@ -264,7 +264,7 @@
 		{@render points(open)}
 	{/if}
 
-	{#if swap && !start.swapping}<p>{start.dm ? 'This is only a swap, so the sheet says what and when.' : 'This is only a swap, so the DM doesn’t have to approve it.'}</p>{/if}
+	{#if swap && !start.swapping}<p>This is only a swap{start.dm ? '' : ', so the DM doesn’t have to approve it'}. Save puts it on the sheet, with the date.</p>{/if}
 	{#if !start.dm && !start.swapping && (!swap || work.note)}
 		<label>Note for the DM (optional)<textarea rows="3" maxlength="1000" bind:value={work.note} oninput={changed}></textarea></label>
 		{#if swap}<p class="mut small">The DM doesn't get this note, since there's nothing to approve.</p>{/if}
