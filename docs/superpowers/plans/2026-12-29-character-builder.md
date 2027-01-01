@@ -787,6 +787,18 @@ takeStep(me: Me, characterId: string, s: Step): { ok: true; play: Play; stamp: s
 ```
 `GET /characters/<id>/play` gives `readPlay`, and `POST` takes one `Step` as JSON. Both check who is asking, as the page does.
 
+**As built:**
+- **Two stamps.** `readPlay` and `takeStep` give `stamp`, which changes with what is spent, and `sheet`, which changes with the build and the
+  items. Only a new `sheet` reloads the page's numbers.
+- **A rest and undo** send the `stamp` the page was looking at. They don't say what they start from, so without it a tap that arrives twice
+  would give back two uses. A rest the server takes by itself, such as the tabletop's, leaves it out.
+- **Concentrate** stands in the sheet's spell lists, where each spell has a line of its own, not under Actions.
+- **Uses without an action** and the player's own counters are in **Other uses**, below the spell slots.
+- **Also in the table:** Natural Recovery has two uses, a free spell and spell slots. Nature Magician 1 (druid 20). Boon of Fate 1 (short rest: all).
+  A cleric with paladin levels has both Channel Divinities apart, as the 2024 text says.
+- **After merging:** `npm run db:migrate`, and `npm run seed:no-sample`, which marks Protection from Evil and Good as a concentration spell. The
+  open data says it only in the duration.
+
 **What has uses,** from the text of the open 2024 data. "Ability" is the modifier, at least 1. PB is the proficiency bonus.
 
 | Class | Uses (from level) | Short rest |
@@ -809,7 +821,7 @@ takeStep(me: Me, characterId: string, s: Step): { ok: true; play: Play; stamp: s
 - **Feats:** Lucky PB. Each spell of level 1 or higher that a feat or a lineage gives: 1. Not for Ritual Caster's spells.
 - **Rests:** pact slots come back on a short rest, other slots on a long one. A ranger with Tireless loses one level of exhaustion on a short rest too.
 
-- [ ] **Unit, first.** `resources.test.ts`: every class at levels 1, 3, 5, 11 and 20 against this table, and one test for each species and feat line. A wizard with Fey Touched has 1 Misty Step and 1 of the chosen spell. In `play.test.ts`:
+- [x] **Unit, first.** `resources.test.ts`: every class at levels 1, 3, 5, 11 and 20 against this table, and one test for each species and feat line. A wizard with Fey Touched has 1 Misty Step and 1 of the chosen spell. In `play.test.ts`:
 
 | Step | Expected |
 | --- | --- |
@@ -830,10 +842,10 @@ takeStep(me: Me, characterId: string, s: Step): { ok: true; play: Play; stamp: s
 | The build loses a level: 4 spent of 4, now 3 | shows 3 of 3 |
 
   In `party/play.test.ts`, in memory: the player and the DM can take steps. Another player reads, but gets 403 for a step. A draft gives 404 for a step from anyone. A build that is accepted later keeps what was spent. `versionOf` the build never changes.
-- [ ] **Build.** The bar at the top of the sheet has conditions, concentration and the rest buttons. Boxes stand next to the slots and in `ActionList`. The concentration line says "Constitution save +2, DC 10 or half the damage (30 at most)", and "with advantage" for War Caster or Eldritch Mind. Notes of conditions stand by the attacks, saving throws, skills and speed they affect. A long rest asks first, and **Undo** stays until the next change.
-- [ ] **Live updating.** While the page is visible it asks every 10 seconds, and at once when it becomes visible. A new `stamp` with the same `play` reloads the page's data. A failed step goes back with "Not saved. Try again." After a sign-out it says "Your session has ended. Sign in again." and stops asking.
-- [ ] **Live.** On a copy with two browsers, the DM and the player: both spend the same slot at once, and it's spent once. The DM adds Stunned, and within 10 seconds the player sees it and concentration has ended. Stop the server during a tap: the box goes back. At 375 pixels every box can be tapped, at least 44 pixels high. With the keyboard and a screen reader's names, light and dark, no console errors.
-- [ ] **Perf.** `GET …/play`: slowest 5% under 20 ms on the copy. The character page: fails if the middle is more than 10 ms above PR D.
+- [x] **Build.** The bar at the top of the sheet has conditions, concentration and the rest buttons. Boxes stand next to the slots and in `ActionList`. The concentration line says "Constitution save +2, DC 10 or half the damage (30 at most)", and "with advantage" for War Caster or Eldritch Mind. Notes of conditions stand by the attacks, saving throws, skills and speed they affect. A long rest asks first, and **Undo** stays until the next change.
+- [x] **Live updating.** While the page is visible it asks every 10 seconds, and at once when it becomes visible. A new `stamp` with the same `play` reloads the page's data. A failed step goes back with "Not saved. Try again." After a sign-out it says "Your session has ended. Sign in again." and stops asking.
+- [x] **Live.** On a copy with two browsers, the DM and the player: both spend the same slot at once, and it's spent once. The DM adds Stunned, and within 10 seconds the player sees it and concentration has ended. Stop the server during a tap: the box goes back. At 375 pixels every box can be tapped, at least 44 pixels high. With the keyboard and a screen reader's names, light and dark, no console errors.
+- [x] **Perf.** `GET …/play`: slowest 5% under 20 ms on the copy. The character page: fails if the middle is more than 10 ms above PR D.
 - [ ] **The DM looks before it merges.**
 
 ---

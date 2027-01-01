@@ -5,12 +5,22 @@
 	import SpellLink from '#lib/library/SpellLink.svelte';
 	import { ACTION_KINDS } from '#lib/library/fields.ts';
 	import { ABILITY_NAMES, EVERYONE, type Attack } from '#lib/rules/index.ts';
+	import { conditionNotes } from '#lib/rules/conditions.ts';
+	import type { Resource } from '#lib/rules/resources.ts';
 	import type { ActionKind } from '#lib/rules/types.ts';
 	import type { ShownActions } from '#lib/server/describe-build.ts';
+	import Uses from './play/Uses.svelte';
+	import type { LivePlay } from './play/live.svelte.ts';
 
-	let { actions }: { actions: ShownActions } = $props();
+	/** `live` and `uses` are there once the character is accepted. `uses` has a key such as 'bonus.2' for each action with uses. */
+	let { actions, live, uses = {} }: { actions: ShownActions; live?: LivePlay; uses?: Record<string, Resource[]> } = $props();
 
 	const kinds = $derived((Object.keys(ACTION_KINDS) as ActionKind[]).filter((k) => actions[k].length));
+	/** What has uses comes first, each on a line of its own. */
+	const listed = (kind: ActionKind) => {
+		const all = actions[kind].map((a, i) => ({ a, own: uses[`${kind}.${i}`] ?? [] }));
+		return [...all.filter((x) => x.own.length), ...all.filter((x) => !x.own.length)];
+	};
 	const sign = (n: number) => (n >= 0 ? `+${n}` : `−${-n}`);
 	const more = (a: Attack) => [a.range, a.mastery && `${a.mastery} mastery`, ...a.notes].filter(Boolean).join(' · ');
 </script>
@@ -18,6 +28,7 @@
 <section id="actions" aria-labelledby="actions-title">
 	<h2 id="actions-title">Actions</h2>
 
+	{#each live ? conditionNotes(live.play, 'attacks') : [] as note (note)}<p class="warn">{note}</p>{/each}
 	<h3 id="attacks">Attacks{#if actions.times > 1}<span class="times">, {actions.times} with one Attack action</span>{/if}</h3>
 	<ul class="attacks" aria-labelledby="attacks">
 		{#each actions.attacks as a, i (i)}
@@ -37,8 +48,8 @@
 		{#each kinds as kind (kind)}
 			<h3 id="acts-{kind}">{ACTION_KINDS[kind]}</h3>
 			<ul class="acts" aria-labelledby="acts-{kind}">
-				{#each actions[kind] as a, i (i)}
-					<li class={{ item: a.item }}>
+				{#each listed(kind) as { a, own }, i (i)}
+					<li class={{ item: a.item, counted: own.length }}>
 						{#if a.spellId}
 							<SpellLink id={a.spellId} name={a.name} />
 						{:else if a.about}
@@ -50,6 +61,11 @@
 								</div>
 							</details>
 							{#if a.text}<p class="mut small line">{a.text}</p>{/if}
+						{/if}
+						{#if live}
+							{#each own as r (r.id)}
+								<span class="uses">{#if r.name !== a.name || r.spellId}<span class="mut small">{r.spellId && !r.entryId ? 'without a slot' : r.name}</span>{/if}<Uses {live} what={r.id} name={r.name} max={r.max} pool={r.pool} /></span>
+							{/each}
 						{/if}
 					</li>
 				{/each}
@@ -82,6 +98,11 @@
 	.acts { display: flex; flex-wrap: wrap; gap: 0 20px; }
 	.acts .item { flex: 0 1 calc(50% - 10px); }
 	.acts li:has(details[open]) { flex-basis: 100%; }
+	.acts .counted { flex: 1 0 100%; display: flex; flex-wrap: wrap; gap: 0 16px; align-items: center; }
+	.acts .counted > :global(:first-child) { flex: 0 0 260px; }
+	.acts .counted > details[open] { flex-basis: 100%; }
+	.uses { flex: none; display: flex; gap: 12px; align-items: center; min-height: 44px; }
+	.warn { color: var(--warn); }
 	.line { margin: -8px 0 8px 14px; }
 	/* Easy to hit with a thumb. */
 	li > :global(a), .what > :global(a), summary { display: inline-flex; align-items: center; min-height: 44px; }
@@ -102,5 +123,7 @@
 		.kinds { grid-template-columns: 1fr; }
 		.kinds h3 { height: auto; margin-top: 12px; }
 		.acts .item { flex-basis: 100%; }
+		.acts .counted { justify-content: space-between; }
+		.acts .counted > :global(:first-child) { flex: 0 1 auto; }
 	}
 </style>

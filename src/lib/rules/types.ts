@@ -186,6 +186,7 @@ export interface Entry {
 	asks?: string; // feat: a label for a choice the app only writes down, such as 'Damage type'
 	school?: string; // spell
 	ritual?: boolean; // spell
+	concentration?: boolean; // spell
 	castingTime?: string; // spell: 'Action', 'Bonus Action', 'Reaction, which you take when...', '1 minute'
 	range?: string; // spell
 	cantrip?: DamageCantrip; // spell

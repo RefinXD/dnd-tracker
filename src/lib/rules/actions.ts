@@ -5,7 +5,7 @@ import { entriesOf, grantedSpells, type Sheet } from './calc.ts';
 import { ABILITY_NAMES, CLASSES } from './data.ts';
 import { gearOf, isProficient } from './gear.ts';
 import { detailOf, optionKey } from './lookup.ts';
-import type { Ability, ActionKind, Entry, Item, Weapon, Worn } from './types.ts';
+import type { Ability, ActionKind, Build, Entry, Item, Lookup, Weapon, Worn } from './types.ts';
 
 export interface Attack {
 	name: string;
@@ -79,6 +79,29 @@ const shortRange = (range?: string) => (!range || range === 'Self' ? undefined :
 function kindOf(castingTime = ''): ActionKind | undefined {
 	const kind = /^(?:1 )?(bonus action|reaction|action)\b/i.exec(castingTime)?.[1].toLowerCase();
 	return kind === 'bonus action' ? 'bonus' : (kind as ActionKind | undefined);
+}
+
+export interface ReadySpell {
+	spell: Entry;
+	from: string; // what gives it, by name
+	classId?: string;
+}
+
+/** The spells this character can cast now: cantrips, prepared and granted ones, each once. */
+export function readySpells(b: Build, lookup: Lookup): Map<string, ReadySpell> {
+	const ready = new Map<string, ReadySpell>();
+	const add = (spellId: string, from: string, classId?: string) => {
+		const spell = lookup(spellId);
+		if (spell && !ready.has(spellId)) ready.set(spellId, { spell, from, classId });
+	};
+	for (const p of b.spells) if (p.classId && (p.prepared || !lookup(p.spellId)?.level)) add(p.spellId, CLASSES[p.classId]?.name ?? p.classId, p.classId);
+	for (const g of grantedSpells(b, lookup)) add(g.spellId, g.by, g.classId);
+	for (const { spellId, grantedBy } of b.spells) {
+		if (!grantedBy) continue;
+		const [id] = grantedBy.split(':'); // 'magic-initiate:cleric', or an option's name such as 'Pact of the Tome'
+		add(spellId, lookup(id)?.name ?? grantedBy, b.options.find((o) => o.name === grantedBy)?.classId);
+	}
+	return ready;
 }
 
 /** `b` is the build as `wear` gives it, and `sheet` its numbers. While `items` is `null`, the equipment hasn't been read yet. */
@@ -160,20 +183,9 @@ export function actionsFor(b: Worn, items: Item[] | null, sheet: Sheet, { lookup
 		const { weapon } = gearOf(item, lookup);
 		if (weapon && item.inUse) out.attacks.push(withWeapon(item, weapon));
 	}
-	// ---- Spells: cantrips, prepared and granted ones, each once
+	// ---- Spells
 
-	const ready = new Map<string, { spell: Entry; from: string; classId?: string }>();
-	const add = (spellId: string, from: string, classId?: string) => {
-		const spell = lookup(spellId);
-		if (spell && !ready.has(spellId)) ready.set(spellId, { spell, from, classId });
-	};
-	for (const p of b.spells) if (p.classId && (p.prepared || !lookup(p.spellId)?.level)) add(p.spellId, CLASSES[p.classId]?.name ?? p.classId, p.classId);
-	for (const g of grantedSpells(b, lookup)) add(g.spellId, g.by, g.classId);
-	for (const { spellId, grantedBy } of b.spells) {
-		if (!grantedBy) continue;
-		const [id] = grantedBy.split(':'); // 'magic-initiate:cleric', or an option's name such as 'Pact of the Tome'
-		add(spellId, lookup(id)?.name ?? grantedBy, b.options.find((o) => o.name === grantedBy)?.classId);
-	}
+	const ready = readySpells(b, lookup);
 
 	/** A cantrip's numbers, or nothing when it deals no damage. */
 	function withCantrip({ spell, classId }: { spell: Entry; classId?: string }): Attack | undefined {

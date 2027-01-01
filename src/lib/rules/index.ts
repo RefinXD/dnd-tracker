@@ -5,3 +5,6 @@ export * from './calc.ts';
 export * from './gear.ts';
 export * from './actions.ts';
 export * from './check.ts';
+export * from './resources.ts';
+export * from './conditions.ts';
+export * from './play.ts';
