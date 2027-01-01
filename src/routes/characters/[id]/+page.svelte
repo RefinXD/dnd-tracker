@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { ABILITIES, ABILITY_NAMES } from '#lib/rules/data.ts';
 	import { tick } from 'svelte';
+	import { page } from '$app/state';
 	import { enhance } from '$app/forms';
 	import Mark, { PROFICIENCY, type Proficiency } from '#lib/characters/Mark.svelte';
 	import ChangesTable from '#lib/characters/builder/ChangesTable.svelte';
@@ -14,7 +15,6 @@
 	import { LivePlay } from '#lib/characters/play/live.svelte.ts';
 	import { conditionNotes } from '#lib/rules/conditions.ts';
 	import { placeUses } from '#lib/rules/resources.ts';
-	import { page } from '$app/state';
 	import SettleForm from '#lib/characters/SettleForm.svelte';
 	import SpellLink from '#lib/library/SpellLink.svelte';
 	import SpellPanel from '#lib/library/SpellPanel.svelte';
