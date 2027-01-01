@@ -9,7 +9,7 @@ import { choicesFor, type Field } from './choices.ts';
 import { addLevel, removeClass, setField, type Edited } from './edits.ts';
 import { makeContent } from './options.ts';
 import { readBuild } from './read.ts';
-import { carrySwap, swapBetween, swapFields, swapText } from './swaps.ts';
+import { carrySwap, swapBetween, swapFields, swapText, swapTitle } from './swaps.ts';
 
 const content = makeContent([
 	...entries,
@@ -1192,4 +1192,5 @@ test('a swap in words', () => {
 	assert.equal(swapText({ out: ['A', 'B'], in: ['C', 'D', 'E'] }), 'C, D and E for A and B');
 	assert.equal(swapText({ out: [], in: ['Moonbeam'] }), 'added Moonbeam');
 	assert.equal(swapText({ out: ['Barkskin'], in: [] }), 'took out Barkskin');
+	assert.deepEqual([druid3, fighter4, paladin3].map((b) => swapTitle(swapFields(b))), ['Swap spells', 'Swap masteries', 'Swap spells or masteries']);
 });

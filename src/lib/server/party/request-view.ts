@@ -3,7 +3,7 @@ import { buildChanges } from '../../builder/changes.ts';
 import { wear } from '../../rules/index.ts';
 import type { Build, Item, Lookup } from '../../rules/types.ts';
 import { reviewBuild } from './core.ts';
-import { openRequest, waitingRequests, type OpenRequest } from './requests.ts';
+import { SWAPPED, openRequest, waitingRequests, type OpenRequest } from './requests.ts';
 import { canManage, type Listed, type Me } from './store.ts';
 
 const levels = (b: Build) => b.classes.reduce((sum, c) => sum + c.level, 0);
@@ -14,8 +14,10 @@ export function dayOf(date: Date, now = new Date()): string {
 	const start = (d: Date, back = 0) => new Date(d.getFullYear(), d.getMonth(), d.getDate() - back).getTime();
 	if (start(date) === start(now)) return 'today';
 	if (start(date) === start(now, 1)) return 'yesterday';
-	return `on ${date.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', ...(date.getFullYear() !== now.getFullYear() && { year: 'numeric' }) })}`;
+	return `on ${dateOf(date, now)}`;
 }
+/** "28 December", with the year when it isn't this one. */
+export const dateOf = (date: Date, now = new Date()) => date.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', ...(date.getFullYear() !== now.getFullYear() && { year: 'numeric' }) });
 
 /** What the DM checks before accepting. Requests have no other sheet to differ from. */
 function reviewOf(r: OpenRequest, items: Item[] | null, lookup: Lookup) {
@@ -43,6 +45,7 @@ export function requestFor(me: Me, c: Listed, lookup: Lookup) {
 		version: r.version,
 		playerNote: visible ? r.playerNote : '',
 		dmNote: r.dmNote,
+		bySwap: r.dmNote === SWAPPED, // it went back by itself, without the DM
 		changes: visible ? buildChanges(wear(r.base, items, lookup), wear(r.proposed, items, lookup), lookup) : null,
 		review: dm && visible ? reviewOf(r, items, lookup) : null
 	};

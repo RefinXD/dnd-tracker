@@ -37,7 +37,10 @@ const withFeat = (f: FeatPick): Build => ({ ...addLevel(approved, 'paladin'), fe
 const level4 = withFeat(feat4('ability-score-improvement', { asi: { dex: 2 } }));
 /** A feat for level 19. */
 const broken = withFeat(feat4('boon'));
+/** A swap, which needs no approval. */
 const respelled: Build = { ...approved, spells: picks('paladin', 'p3', 'p4', 'p5', 'p7') };
+/** A change that does. */
+const reskilled: Build = { ...respelled, skills: ['athletics', 'insight'] };
 
 const V = versionOf(approved);
 const row = (id = 'a') => db.select().from(characters).where(eq(characters.id, id)).get()!;
@@ -130,7 +133,7 @@ test('the DM finds what is waiting, the newest first', () => {
 	character('c', { name: 'Cedar' });
 	send();
 	for (const [me, id] of [[kit, 'b'], [sam, 'c']] as const) {
-		const saved = saveRequest(me, id, { build: respelled, note: '', version: V });
+		const saved = saveRequest(me, id, { build: reskilled, note: '', version: V });
 		if (id === 'b') sendRequest(me, id, saved.ok ? saved.version : '');
 	}
 	db.update(changeRequests).set({ submittedAt: new Date(0) }).where(eq(changeRequests.characterId, 'a')).run();
@@ -280,7 +283,7 @@ test('accepting and taking back at the same time: one of them wins', () => {
 test('the DM accepts only what they looked at', () => {
 	const seen = send();
 	takeBackRequest(sam, 'a');
-	send(respelled);
+	send(reskilled);
 	refused(acceptRequest(dm, 'a', seen), 'stale', /look again/);
 	assert.deepEqual(row().build, approved);
 });
@@ -290,6 +293,8 @@ test('a request that no longer starts from the approved build is not accepted', 
 	db.update(characters).set({ build: respelled }).run(); // nothing in the app does this
 	refused(acceptRequest(dm, 'a', version), 'stale');
 	assert.deepEqual(row().build, respelled);
+	assert.equal(swap(sam, { ...respelled, spells: picks('paladin', 'p3', 'p4', 'p6', 'p7') }).ok, true);
+	refused(acceptRequest(dm, 'a', open()!.version), 'stale'); // a swap doesn't hide it
 });
 
 // ---- Nothing to send
@@ -448,7 +453,7 @@ test('what is not a swap is refused, whoever asks', () => {
 	for (const me of [sam, dm]) {
 		refused(swap(me, level4), 'invalid', /can't be saved as a swap/);
 		refused(swap(me, { ...approved, spells: [...approved.spells, ...picks('paladin', 'p7')] }), 'invalid');
-		refused(swap(me, { ...respelled, skills: ['athletics', 'insight'] }), 'invalid');
+		refused(swap(me, reskilled), 'invalid');
 		refused(swap(me, 'nonsense'), 'invalid');
 		refused(swap(me, approved), 'nothing');
 	}
@@ -521,7 +526,7 @@ test('a request with only a swap is saved at once', () => {
 test('the DM who changes only a swap leaves the same note', () => {
 	assert.deepEqual(saveAsDm(dm, 'a', { build: respelled, version: V }), { ok: true });
 	assert.deepEqual(last(), { out: ['p6'], in: ['p7'] });
-	assert.deepEqual(saveAsDm(dm, 'a', { build: { ...respelled, skills: ['athletics', 'insight'] }, version: versionOf(respelled) }), { ok: true });
+	assert.deepEqual(saveAsDm(dm, 'a', { build: reskilled, version: versionOf(respelled) }), { ok: true });
 	assert.equal(requests().length, 1, 'another change is no swap');
 });
 

@@ -1,10 +1,12 @@
 // Requests to change an accepted character: a player's level-up or change, until the DM accepts it. There is one open
-// request per character. Every function that takes `me` reads the character and its request again inside the
+// request per character. A swap of spells or masteries needs no approval, and is kept as a request that is approved already.
+// Every function that takes `me` reads the character and its request again inside the
 // transaction that writes, and checks there who is asking. The others leave that to the caller. Imported drafts are in ./store.ts.
 import { isDeepStrictEqual } from 'node:util';
-import { and, asc, desc, eq, isNull, or } from 'drizzle-orm';
+import { and, asc, desc, eq, isNull, or, sql } from 'drizzle-orm';
 import { buildChanges } from '../../builder/changes.ts';
 import { readBuild } from '../../builder/read.ts';
+import { carrySwap, swapBetween, swapped, worsens, type Swap } from '../../builder/swaps.ts';
 import type { Allowed, Build, Item, Lookup } from '../../rules/types.ts';
 import { loadContent } from '../content.ts';
 import { db, schema } from '../db/index.ts';
@@ -37,6 +39,9 @@ const CHANGED = refuse('stale', 'This has changed since the page loaded. Reload 
 const GONE = refuse('gone', "This request can't be changed now. Reload the page.");
 const NOTHING = refuse('nothing', 'Nothing has changed yet.');
 const BLOCKED = refuse('blocked', 'Resolve or allow every rule problem first.');
+const NO_SWAP = refuse('invalid', "This can't be saved as a swap. It can only change prepared spells and weapon masteries, by the rules, and it can't leave a place empty.");
+/** Why a request went back to the player. It doesn't say whose swap it was, since the DM can make one too. */
+export const SWAPPED = 'A spell or mastery swap changed this request. Check it and send it again.';
 
 const toRequest = ({ id, characterId, kind, state, base, proposed, playerNote, dmNote, submittedAt }: typeof changeRequests.$inferSelect): OpenRequest => ({
 	id,
@@ -127,7 +132,7 @@ export function saveRequest(me: Me, characterId: string, input: { build: unknown
 	});
 }
 
-/** Hands the request to the DM. The player can't change it until it's returned, or they take it back. */
+/** Hands the request to the DM. The player can't change it until it's returned, or they take it back. If all it has is a swap, that is saved at once. */
 export function sendRequest(me: Me, characterId: string, version: string): { ok: true } | Refused {
 	return db.transaction((tx) => {
 		const c = find(me, characterId, 'player');
@@ -135,7 +140,13 @@ export function sendRequest(me: Me, characterId: string, version: string): { ok:
 		const { request } = c;
 		if (!request || request.state === 'submitted') return GONE;
 		if (request.version !== version) return STALE;
-		if (looksSame(request.base, request.proposed, loadContent(me.campaignId).lookup)) return NOTHING;
+		const { lookup } = loadContent(me.campaignId);
+		if (looksSame(request.base, request.proposed, lookup)) return NOTHING;
+		if (isDeepStrictEqual(request.base, c.build) && swapBetween(c.build, request.proposed, lookup)) {
+			tx.delete(changeRequests).where(eq(changeRequests.id, request.id)).run();
+			storeSwap(tx, characterId, { ...c, request: null }, request.proposed, lookup);
+			return { ok: true };
+		}
 		tx.update(changeRequests).set({ state: 'submitted', submittedAt: new Date() }).where(eq(changeRequests.id, request.id)).run();
 		return { ok: true };
 	});
@@ -226,6 +237,10 @@ export function saveAsDm(me: Me, characterId: string, input: { build: unknown; v
 			const issue = reviewBuild(build, content.lookup, null, c.items).problems.find((i) => i.code === code && i.message === message);
 			if (issue && because) build = allow(build, issue, because);
 		}
+		if (build === read.build && swapBetween(c.build, build, content.lookup)) {
+			storeSwap(tx, characterId, c, build, content.lookup);
+			return { ok: true };
+		}
 		if (!reviewBuild(build, content.lookup, null, c.items).canAccept) return BLOCKED;
 		tx.update(characters).set({ ...approve('changed by the DM', c, build, content.lookup), updatedAt: new Date() }).where(eq(characters.id, characterId)).run();
 		return { ok: true };
@@ -239,4 +254,54 @@ export function changeRequestBuild(campaignId: string, characterId: string, chan
 		if (request?.state !== 'submitted') return false;
 		return tx.update(changeRequests).set({ proposed: change(request.proposed) }).where(eq(changeRequests.id, request.id)).run().changes === 1;
 	});
+}
+
+// ---- Swaps
+
+/**
+ * Saves a swap on the approved build, for the character's player or the DM. `version` is of that build. Sending the same
+ * swap again is fine, since the answer to the first one can get lost.
+ */
+export function saveSwap(me: Me, characterId: string, input: { build: unknown; version: string }): { ok: true } | Refused {
+	return db.transaction((tx) => {
+		const c = find(me, characterId, 'player', 'dm');
+		if (!c.ok) return c;
+		const content = contentOf(me.campaignId);
+		const read = readBuild(input.build, c.build, content);
+		if (!read.ok) return refuse('invalid', read.problem);
+		const stale = versionOf(c.build) !== input.version;
+		if (looksSame(c.build, read.build, content.lookup)) return stale ? { ok: true } : NOTHING;
+		if (stale) return STALE;
+		if (!swapBetween(c.build, read.build, content.lookup)) return NO_SWAP;
+		storeSwap(tx, characterId, c, read.build, content.lookup);
+		return { ok: true };
+	});
+}
+
+/**
+ * Puts the swap between the approved build and `after` on the approved build, and nothing else of `after`. An open request
+ * gets it too, in what it started from as well, so that it can still be accepted.
+ */
+function storeSwap(tx: Pick<typeof db, 'insert' | 'update'>, characterId: string, { build: base, ownerId, request }: { build: Build; ownerId: string | null; request: OpenRequest | null }, after: Build, lookup: Lookup) {
+	const now = new Date();
+	const build = dropUnusedAllowed(carrySwap(base, after, base, lookup), lookup);
+	tx.update(characters).set({ build, updatedAt: now }).where(eq(characters.id, characterId)).run();
+	tx.insert(changeRequests).values({ id: crypto.randomUUID(), characterId, kind: 'swap', base, proposed: build, state: 'approved', decidedAt: now }).run();
+	// One that no longer started from the approved build stays refused.
+	if (!request || !isDeepStrictEqual(request.base, base)) return;
+	const proposed = carrySwap(base, after, request.proposed, lookup);
+	const back = request.state === 'submitted' && ownerId && worsens(request.proposed, proposed, lookup);
+	tx.update(changeRequests).set({ base: build, proposed, ...(back && { state: 'returned' as const, dmNote: SWAPPED }) }).where(eq(changeRequests.id, request.id)).run();
+}
+
+/** The last swap of an accepted character, which everyone who sees the sheet may see. */
+export function latestSwap(characterId: string, lookup: Lookup): ({ at: Date } & Swap) | null {
+	const row = db
+		.select({ at: changeRequests.decidedAt, base: changeRequests.base, proposed: changeRequests.proposed })
+		.from(changeRequests)
+		.where(and(eq(changeRequests.characterId, characterId), eq(changeRequests.kind, 'swap')))
+		.orderBy(desc(changeRequests.decidedAt), desc(sql`rowid`)) // two can have the same second
+		.limit(1)
+		.get();
+	return row ? { at: row.at!, ...swapped(row.base!, row.proposed, lookup) } : null;
 }
