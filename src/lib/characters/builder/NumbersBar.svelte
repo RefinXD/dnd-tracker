@@ -14,7 +14,7 @@
 		{#each numbers.slice(0, MOST) as n (n.label)}<div><dt>{n.label}</dt><dd><span class="mut">{n.before || '–'} →</span> <b>{n.after || '–'}</b></dd></div>{/each}
 		{#if !numbers.length}<div class="mut">No numbers change yet.</div>{/if}
 	</dl>
-	{#if numbers.length > MOST}<a href="#finish">and {numbers.length - MOST} more</a>{/if}
+	{#if numbers.length > MOST}<a class="more" href="#finish">and {numbers.length - MOST} more</a>{/if}
 	<div class="save">
 		<span role="status">
 			{#if save?.kind === 'saving'}Saving…{:else if save?.kind === 'saved'}Saved {time(save.at)}{:else if save}<span class="bad">{save.message}</span>{/if}
@@ -33,4 +33,5 @@
 	dd b { font-size: 17px; }
 	.save { flex: 1; display: flex; flex-wrap: wrap; gap: 0 16px; align-items: center; justify-content: flex-end; }
 	a { display: inline-flex; align-items: center; min-height: 44px; }
+	@media (max-width: 600px) { dl div:nth-child(n + 4), .more { display: none; } .save { justify-content: space-between; flex-basis: 100%; } }
 </style>

@@ -12,14 +12,19 @@
 	const spells = $derived('options' in f && f.options.some((o) => o.level !== undefined));
 	const issues = $derived(f.issues.map((i) => ({ text: i.message, kind: i.allowed || i.severity === 'warning' ? 'mut' : i.missing ? 'open' : 'bad' })));
 	const described = $derived([f.help && `${uid}-help`, issues.length && `${uid}-issues`].filter(Boolean).join(' ') || undefined);
-	const words = (o: Option) => (o.blocked ? `${o.name}: ${o.blocked}` : o.name);
+	/** What is wrong with the picked one is said below the field. */
+	const words = (o: Option) => (o.blocked && !('value' in f && o.id === f.value) ? `${o.name}: ${o.blocked}` : o.name);
+	let refused = $state(''); // about a number that isn't possible
 
 	/** Takes the answer. One that isn't possible changes nothing, so then the field shows the old one again. */
 	async function answer(e: Event & { currentTarget: HTMLInputElement | HTMLSelectElement }) {
 		const input = e.currentTarget;
-		set([input.value.trim()].filter(Boolean));
+		const given = input.value.trim();
+		set([given].filter(Boolean));
 		await tick();
-		if ('value' in f) input.value = String(f.value ?? '');
+		const now = 'value' in f ? String(f.value ?? '') : '';
+		refused = f.kind === 'number' && (!given !== !now || Number(given) !== Number(now)) ? `${given || 'Empty'} isn't possible here. It has to be from ${f.min} to ${f.max}.` : '';
+		input.value = now;
 	}
 	const times = (id: string) => (f.kind === 'checks' ? f.picked.filter((x) => x === id).length : 0);
 	const toggle = (id: string) => f.kind === 'checks' && set(times(id) ? f.picked.filter((x) => x !== id) : [...f.picked, id]);
@@ -78,6 +83,7 @@
 	{/if}
 
 	{#if f.help}<p class="mut small" id="{uid}-help">{f.help}</p>{/if}
+	{#if refused}<p class="bad small" role="alert">{refused}</p>{/if}
 	{#if issues.length || emptyRoll(f)}
 		<ul class="issues" id="{uid}-issues">
 			{#each issues as i, n (n)}<li class="{i.kind} small">{i.text}</li>{/each}
