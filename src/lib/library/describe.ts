@@ -3,7 +3,7 @@ import { ABILITIES, ABILITY_NAMES, CLASSES, PICK_GROUPS } from '../rules/data.ts
 import { armorKind } from '../rules/gear.ts';
 import type { Entry, Scores } from '../rules/types.ts';
 import { traitLine } from './spells.ts';
-import { ACTION_KINDS, ARMOR_KINDS, FEAT_KINDS, TYPE_LABELS, WEAPON_KINDS, ordinal, signed, skillName, spellLevel, type EntryType } from './fields.ts';
+import { ACTION_KINDS, ARMOR_KINDS, FEAT_KINDS, TYPE_LABELS, WEAPON_KINDS, isItem, ordinal, signed, skillName, spellLevel, type EntryType } from './fields.ts';
 
 interface Shown {
 	type: EntryType;
@@ -71,7 +71,12 @@ export function facts({ type, data: d }: Shown, nameOf: NameOf): [string, string
 	const w = d.weapon;
 	out.push(['Weapon', w && [WEAPON_KINDS[w.kind], w.ranged ? 'ranged' : 'melee', ...w.properties, `mastery ${w.mastery}`].join(', ')], ['Armor', armorLine(d)]);
 	out.push(['Damage', w?.damage && `${w.damage.dice} ${w.damage.type}${w.damage.twoHands ? `, or ${w.damage.twoHands} with two hands` : ''}`], ['Range', w?.range && `${w.range.join('/')} ft.`]);
-	const takes = (d.actions ?? []).map((a) => ACTION_KINDS[a.kind].toLowerCase() + (a.name ? ` (${a.name})` : '')).join(', ');
+	const actions = (d.ownActions as Entry['actions']) ?? d.actions ?? [];
+	if (isItem(type)) {
+		for (const [kind, label] of Object.entries(ACTION_KINDS))
+			out.push([label, actions.filter((a) => a.kind === kind).map((a) => [a.name ?? 'Use it', a.text].filter(Boolean).join(': ')).join('\n')]);
+	}
+	const takes = (isItem(type) ? [] : actions).map((a) => ACTION_KINDS[a.kind].toLowerCase() + (a.name ? ` (${a.name})` : '')).join(', ');
 	out.push(['Takes', takes.replace(/^\w/, (c) => c.toUpperCase())]);
 	out.push(['Cost', d.cost as string], ['Weight', d.weight as string]);
 

@@ -1,10 +1,11 @@
 // Database side of the content library. The rules (who may do what, form checks) are in ./core.ts.
+import { isDeepStrictEqual } from 'node:util';
 import { and, asc, count, desc, eq, inArray, ne, or, sql, type SQL } from 'drizzle-orm';
 import { db, schema } from '../db/index.ts';
 import { CLASSES } from '../../rules/data.ts';
 import { makeLookup, optionKey } from '../../rules/lookup.ts';
-import type { Build } from '../../rules/types.ts';
-import type { EntryType } from '../../library/fields.ts';
+import type { ActionTag, Build } from '../../rules/types.ts';
+import { SRD_SOURCE, isItem, type EntryType } from '../../library/fields.ts';
 import type { Trait } from '../../library/spells.ts';
 import { canSee, entryIdsIn, entryIdsInItems, likePattern, newEntryId, type FindEntry, type FindSpell, type ParsedEntry, type Viewer } from './core.ts';
 
@@ -131,6 +132,32 @@ export function addEntry(campaignId: string, v: Viewer, type: EntryType, e: Pars
 /** The DM's edit. The status stays as it is: approving is its own step. */
 export const saveAsDm = (campaignId: string, id: string, change: Partial<ParsedEntry> & { inDdbHomebrew: boolean }) =>
 	db.update(entries).set(change).where(and(eq(entries.campaignId, campaignId), eq(entries.id, id))).run().changes === 1;
+
+export type SrdRow = Pick<EntryRow, 'id' | 'type' | 'name' | 'data' | 'description'>;
+
+/** Adds the free rules' entries, or brings them up to date. What the DM can change on them stays: summary, link, and an item's own actions. */
+export function saveSrd(campaignId: string, rows: SrdRow[]): void {
+	const data = sql`case when json_type(${entries.data}, '$.ownActions') is null then excluded.data else json_set(excluded.data, '$.ownActions', json(json_extract(${entries.data}, '$.ownActions'))) end`;
+	db.transaction((tx) => {
+		for (const r of rows)
+			tx.insert(entries)
+				.values({ ...r, campaignId, source: SRD_SOURCE, srd: true, status: 'approved' })
+				.onConflictDoUpdate({ target: entries.id, set: { name: r.name, type: r.type, source: SRD_SOURCE, data, description: r.description } })
+				.run();
+	});
+}
+
+/** The DM's own actions for an item from the free rules. Null, or the same as the original, goes back to the original. */
+export function setItemActions(campaignId: string, id: string, actions: ActionTag[] | null): boolean {
+	return db.transaction((tx) => {
+		const own = and(eq(entries.campaignId, campaignId), eq(entries.id, id));
+		const row = tx.select().from(entries).where(own).get();
+		if (!row?.srd || !isItem(row.type)) return false;
+		const { ownActions: _, ...data } = row.data;
+		const same = !actions || isDeepStrictEqual(actions, data.actions ?? []);
+		return tx.update(entries).set({ data: same ? data : { ...data, ownActions: actions } }).where(own).run().changes === 1;
+	});
+}
 
 /** A player's edit of their own suggestion; it goes (back) to the DM. Does nothing if it was approved meanwhile. */
 export const saveAsPlayer = (campaignId: string, id: string, userId: string, change: ParsedEntry) =>

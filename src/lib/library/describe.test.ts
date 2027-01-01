@@ -59,6 +59,14 @@ test('when a feature is used on a turn', () => {
 	assert.deepEqual(line([{ kind: 'action', name: 'Divine Spark' }, { kind: 'bonus', name: 'Draconic Flight', level: 5 }]), [['Takes', 'Action (Divine Spark), bonus action (Draconic Flight)']]);
 });
 
+test('what an item does, and the DM’s own list in its place', () => {
+	const actions: Entry['actions'] = [{ kind: 'action', name: 'Throw it', text: 'It becomes a snake.' }, { kind: 'action', name: 'Shake it' }, { kind: 'bonus' }];
+	const line = (type: 'equipment' | 'magic-item', d: object) => facts({ type, data: data(d) }, nameOf);
+	assert.deepEqual(line('magic-item', { actions }), [['Action', 'Throw it: It becomes a snake.\nShake it'], ['Bonus action', 'Use it']]);
+	assert.deepEqual(line('equipment', { actions, ownActions: [{ kind: 'reaction', name: 'Drop it' }] }), [['Reaction', 'Drop it']]);
+	assert.deepEqual(line('equipment', { actions, ownActions: [] }), []);
+});
+
 test("a trait's own part of a species' text", () => {
 	const text = 'Size: Medium\n\nSpark: Red. You glow.\nTwice.\n\nSwift. You run.';
 	assert.deepEqual([partOf(text, 'Swift'), partOf(text, 'Spark (once)'), partOf(text, 'Fly'), partOf(text)], ['Swift. You run.', 'Spark: Red. You glow.\nTwice.', text, text]);

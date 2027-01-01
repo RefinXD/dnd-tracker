@@ -38,17 +38,18 @@
 			<h3 id="acts-{kind}">{ACTION_KINDS[kind]}</h3>
 			<ul class="acts" aria-labelledby="acts-{kind}">
 				{#each actions[kind] as a, i (i)}
-					<li>
+					<li class={{ item: a.item }}>
 						{#if a.spellId}
 							<SpellLink id={a.spellId} name={a.name} />
 						{:else if a.about}
 							<details>
-								<summary>{a.name}</summary>
+								<summary>{a.name}{#if a.item}<span class="mut small">{a.item}</span>{/if}</summary>
 								<div class="card">
 									<p class="mut small">{a.from}{#if a.entryId}{' · '}<a href="/library/{a.entryId}">Open in the library</a>{/if}</p>
 									<EntryBody entry={a.about} narrow />
 								</div>
 							</details>
+							{#if a.text}<p class="mut small line">{a.text}</p>{/if}
 						{/if}
 					</li>
 				{/each}
@@ -79,7 +80,9 @@
 	.kinds { display: grid; grid-template-columns: max-content 1fr; gap: 0 24px; margin-top: 12px; }
 	.kinds h3 { display: flex; align-items: center; height: 44px; }
 	.acts { display: flex; flex-wrap: wrap; gap: 0 20px; }
+	.acts .item { flex: 0 1 calc(50% - 10px); }
 	.acts li:has(details[open]) { flex-basis: 100%; }
+	.line { margin: -8px 0 8px 14px; }
 	/* Easy to hit with a thumb. */
 	li > :global(a), .what > :global(a), summary { display: inline-flex; align-items: center; min-height: 44px; }
 	summary { gap: 8px; cursor: pointer; list-style: none; }
@@ -98,5 +101,6 @@
 		.attacks .more:empty { display: none; }
 		.kinds { grid-template-columns: 1fr; }
 		.kinds h3 { height: auto; margin-top: 12px; }
+		.acts .item { flex-basis: 100%; }
 	}
 </style>

@@ -8,7 +8,8 @@ import type { EntryData } from '../db/schema.ts';
 
 process.env.DATABASE_PATH = ':memory:';
 const { db, schema } = await import('../db/index.ts');
-const { finder, removeEntry, usesOf } = await import('./store.ts');
+const { builderEntries, loadContent } = await import('../content.ts');
+const { finder, removeEntry, saveSrd, setItemActions, usesOf } = await import('./store.ts');
 migrate(db, { migrationsFolder: './drizzle' });
 
 const C = 'test';
@@ -78,4 +79,54 @@ test('what a character carries is in use, also as the weapon a magic item acts a
 	db.insert(schema.characters).values({ id: 'a', campaignId: C, name: 'Ash', build: build({}), items }).run();
 	for (const id of ['hb-blade', 'hb-rope', 'hb-staff']) assert.deepEqual(removeEntry(C, id), { ok: false, uses: ['Ash'] });
 	assert.deepEqual(removeEntry(C, 'hb-lamp'), { ok: true });
+});
+
+// ---- What the free rules' items do, and the DM's changes to it
+
+const staff = { id: 'magic-item-snake', type: 'magic-item' as const, name: 'Snake Staff', data: { category: 'Staffs', actions: [{ kind: 'action' as const, name: 'Throw it' }] }, description: 'Hiss.' };
+const mine: EntryData['actions'] = [{ kind: 'bonus', name: 'Turn it back', text: 'Then not for 1 hour.' }];
+const actionsOf = (id: string) => loadContent(C).lookup(id)?.actions;
+
+test('the DM’s actions take the place of the original ones, and can be taken back', () => {
+	saveSrd(C, [staff]);
+	assert.deepEqual(actionsOf(staff.id), staff.data.actions);
+	assert.equal(setItemActions(C, staff.id, mine), true);
+	assert.deepEqual(actionsOf(staff.id), mine);
+	assert.ok(!('ownActions' in loadContent(C).lookup(staff.id)!));
+	setItemActions(C, staff.id, []);
+	assert.deepEqual(actionsOf(staff.id), []);
+	setItemActions(C, staff.id, null);
+	assert.deepEqual(loadContent(C).row(staff.id)!.data, staff.data);
+	setItemActions(C, staff.id, mine);
+	setItemActions(C, staff.id, [{ name: 'Throw it', kind: 'action' }]); // the original again
+	assert.deepEqual(loadContent(C).row(staff.id)!.data, staff.data);
+});
+
+test('an update of the free rules keeps the DM’s actions, summary and link, and brings everything else', () => {
+	const next = { ...staff, name: 'Staff of Snakes', data: { category: 'Staves', actions: [{ kind: 'reaction' as const }] }, description: 'Hiss!' };
+	for (const own of [mine, []]) {
+		saveSrd(C, [staff]);
+		setItemActions(C, staff.id, own);
+		db.update(schema.entries).set({ summary: 'Ours' }).run();
+		saveSrd(C, [next]);
+		const row = loadContent(C).row(staff.id)!;
+		assert.deepEqual([row.name, row.description, row.summary, row.data], ['Staff of Snakes', 'Hiss!', 'Ours', { ...next.data, ownActions: own }]);
+	}
+	setItemActions(C, staff.id, null);
+	assert.deepEqual(actionsOf(staff.id), [{ kind: 'reaction' }]);
+});
+
+test('only items from the free rules, in this campaign, get other actions this way', () => {
+	saveSrd(C, [staff, { ...staff, id: 'light', type: 'spell', name: 'Light' }]);
+	entry('hb-ring', 'magic-item', 'Ring', {});
+	const before = db.select().from(schema.entries).all();
+	assert.deepEqual([setItemActions(C, 'light', mine), setItemActions(C, 'hb-ring', mine), setItemActions('other', staff.id, mine), setItemActions(C, 'nope', mine)], [false, false, false, false]);
+	assert.deepEqual(db.select().from(schema.entries).all(), before);
+});
+
+test('the builder’s page gets no actions', () => {
+	saveSrd(C, [{ ...staff, data: { ...staff.data, shield: true } as EntryData }]);
+	setItemActions(C, staff.id, mine);
+	const [sent] = builderEntries(C).filter((e) => e.id === staff.id);
+	assert.deepEqual(Object.keys(sent).filter((k) => /actions/i.test(k)), []);
 });

@@ -3,8 +3,8 @@
 import { randomBytes } from 'node:crypto';
 import { ABILITIES, CLASSES, MAGIC_INITIATE, MAGIC_INITIATE_LISTS, SKILLS } from '../../rules/data.ts';
 import { armorKind } from '../../rules/gear.ts';
-import type { Ability, ActionKind, Armor, ArmorKind, Build, Effects, Entry, GrantedSpell, Item, Scores, Weapon } from '../../rules/types.ts';
-import { ACTION_KINDS, ARMOR_KINDS, FEAT_KINDS, FIELDS, MASTERIES, OPTION_CLASS, RARITIES, SCHOOLS, SPELL_PICKS, WEAPON_KINDS, WEAPON_PROPERTIES, type EntryType, type FormValues } from '../../library/fields.ts';
+import type { Ability, ActionKind, ActionTag, Armor, ArmorKind, Build, Effects, Entry, GrantedSpell, Item, Scores, Weapon } from '../../rules/types.ts';
+import { ACTION_KINDS, ARMOR_KINDS, FEAT_KINDS, FIELDS, MASTERIES, MAX_ACTIONS, OPTION_CLASS, RARITIES, SCHOOLS, SPELL_PICKS, WEAPON_KINDS, WEAPON_PROPERTIES, type EntryType, type FormValues } from '../../library/fields.ts';
 import { DAMAGE_TYPES, TRAIT_IDS } from '../../library/spells.ts';
 import type { EntryData } from '../db/schema.ts';
 
@@ -145,6 +145,29 @@ function wikidotUrl(r: Reader): string | null {
 export function parseNotes(form: FormValues): { ok: true; value: Pick<ParsedEntry, 'summary' | 'wikidotUrl'> } | { ok: false; problems: string[] } {
 	const r = new Reader(form);
 	const value = { summary: r.text('summary', 'Summary', 300) ?? null, wikidotUrl: wikidotUrl(r) };
+	return r.problems.length ? { ok: false, problems: r.problems } : { ok: true, value };
+}
+
+/** What an item does on a turn, from the rows of its form. Empty rows are left out. */
+function itemActionsFrom(r: Reader): ActionTag[] {
+	const out: ActionTag[] = [];
+	for (let i = 0; i < MAX_ACTIONS; i++) {
+		const at = `action.${i}`;
+		const label = `Action ${i + 1}`;
+		const name = r.text(`${at}.name`, `${label}, name`, 60);
+		const text = r.text(`${at}.text`, `${label}, text`, 200);
+		const kind = r.text(`${at}.kind`, label) as ActionKind | undefined;
+		if (kind && Object.hasOwn(ACTION_KINDS, kind)) out.push({ kind, ...(name && { name }), ...(text && { text }) });
+		else if (kind || name || text) r.problems.push(`${label}: pick an action, a bonus action or a reaction.`);
+	}
+	if (r.has(`action.${MAX_ACTIONS}.kind`)) r.problems.push(`An item can have at most ${MAX_ACTIONS} actions.`);
+	return out;
+}
+
+/** The same rows on an item from the free rules, where little else can change. */
+export function parseItemActions(form: FormValues): { ok: true; value: ActionTag[] } | { ok: false; problems: string[] } {
+	const r = new Reader(form);
+	const value = itemActionsFrom(r);
 	return r.problems.length ? { ok: false, problems: r.problems } : { ok: true, value };
 }
 
@@ -374,6 +397,10 @@ export function parseEntry(type: EntryType, form: FormValues, find: FindEntry, f
 			const kind = r.oneOf('actionKind', 'On a turn', Object.keys(ACTION_KINDS)) as ActionKind | undefined;
 			if (kind) data.actions = [{ kind }];
 		}
+		if (g === 'itemActions') {
+			const actions = itemActionsFrom(r);
+			if (actions.length) data.actions = actions;
+		}
 		if (g === 'magic') {
 			data.rarity = r.oneOf('rarity', 'Rarity', RARITIES);
 			data.attunement = r.has('attunement');
@@ -413,6 +440,7 @@ export function toValues(row: { name: string; source: string; summary: string | 
 	put('weaponRange', d.weapon?.range?.[0]);
 	put('weaponLongRange', d.weapon?.range?.[1]);
 	put('actionKind', d.actions?.[0]?.kind);
+	for (const [i, a] of (d.ownActions ?? d.actions ?? []).entries()) for (const k of ['kind', 'name', 'text'] as const) put(`action.${i}.${k}`, a[k]);
 	put('armorKind', d.shield ? 'shield' : d.armor && armorKind(d.armor));
 	put('armorBase', d.armor?.base);
 	put('armorStrength', d.armor?.strength);

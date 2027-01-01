@@ -34,7 +34,7 @@
 	.sum { font-size: 20px; line-height: 1.4; }
 	dl { display: grid; grid-template-columns: auto 1fr; gap: 8px 24px; margin: 0; }
 	dt { color: var(--mut); }
-	dd { margin: 0; overflow-wrap: anywhere; }
+	dd { margin: 0; overflow-wrap: anywhere; white-space: pre-line; }
 	.text { white-space: pre-wrap; max-width: 70ch; }
 	.credit { max-width: 70ch; }
 
