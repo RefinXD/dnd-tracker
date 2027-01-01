@@ -8,6 +8,7 @@ import { buildChanges } from '#lib/builder/changes.ts';
 import { acLine, gearReminders, isProficient, wear } from '#lib/rules/index.ts';
 import { changeItem, itemChangeFrom, itemChoices, setAcBonus, setTraining } from '#lib/server/party/equipment.ts';
 import { acceptRequest, changeRequestBuild, discardRequest, openRequest, returnRequest, takeBackRequest, type Refused } from '#lib/server/party/requests.ts';
+import { shownPlay } from '#lib/server/party/play.ts';
 import { requestFor } from '#lib/server/party/request-view.ts';
 import { openPoints } from '#lib/server/party/settle.ts';
 import { acceptDraft, canManage, canSee, changeBuild, getCharacter, members, OPEN_REQUEST, returnDraft, saveAnswers, sendToPlayer, setOwner, submitDraft, takeBack, versionOf } from '#lib/server/party/store.ts';
@@ -83,6 +84,7 @@ export const load = (({ locals, params, url }) => {
 		ownerId: dm ? c.ownerId : null,
 		sheet,
 		actions: describeActions(build, c.items, sheet, content),
+		play: shownPlay(me, found, sheet, lookup),
 		review,
 		...describeBuild(build, sheet, content)
 	};

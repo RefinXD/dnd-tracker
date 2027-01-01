@@ -141,8 +141,8 @@ async function srdRows(): Promise<Row[]> {
 				castingTime: s.casting_time,
 				range,
 				components: (s.components?.length ? s.components.join(', ') : (strayComponents ?? '')) + (s.material ? ` (${s.material})` : ''),
-				duration: s.duration,
-				concentration: !!s.concentration,
+				duration: s.duration?.replace(/^Concentration,? up/, 'Up'),
+				concentration: !!s.concentration || /^Concentration\b/.test(s.duration ?? ''), // one spell only says so here
 				ritual: !!s.ritual,
 				...(cantrip ? { cantrip } : {}),
 				...SRD_SPELL_TAGS.get(s.index)

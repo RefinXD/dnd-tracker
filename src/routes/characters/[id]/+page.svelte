@@ -9,10 +9,29 @@
 	import EquipmentList from '#lib/characters/EquipmentList.svelte';
 	import RequestReview from '#lib/characters/RequestReview.svelte';
 	import ReviewLists from '#lib/characters/ReviewLists.svelte';
+	import PlayBar from '#lib/characters/play/PlayBar.svelte';
+	import PlayCounts from '#lib/characters/play/PlayCounts.svelte';
+	import { LivePlay } from '#lib/characters/play/live.svelte.ts';
+	import { conditionNotes } from '#lib/rules/conditions.ts';
+	import { placeUses } from '#lib/rules/resources.ts';
+	import { page } from '$app/state';
 	import SettleForm from '#lib/characters/SettleForm.svelte';
 	import SpellLink from '#lib/library/SpellLink.svelte';
 	import SpellPanel from '#lib/library/SpellPanel.svelte';
 	let { data, form } = $props();
+
+	const played = $derived(data.pending ? null : data.play);
+	const canPlay = $derived(!!played);
+	const address = $derived(`/characters/${page.params.id}/play`);
+	/** What is spent and the conditions, once the character is accepted. It stays the same one while the page loads its data again. */
+	const live = $derived.by(() => {
+		const to = address;
+		return canPlay ? new LivePlay(() => played!, to) : undefined;
+	});
+	const uses = $derived(data.pending || !data.play ? { at: {}, rest: [] } : placeUses(data.play.resources, data.actions));
+	$effect(() => live?.watch());
+	/** The spells this person can start to concentrate on. */
+	const held = $derived(new Set(live?.canEdit ? live.limits.concentration.map((s) => s.id) : []));
 
 	let status = $state<HTMLElement>();
 	async function showStatus() {
@@ -138,6 +157,8 @@
 		{/key}
 	{/if}
 
+	{#if live}<PlayBar {live} />{/if}
+
 	<section class="scores" aria-labelledby="abilities">
 		<h2 id="abilities">Abilities</h2>
 		<p class="mut small">Scores by {methodName[data.abilityMethod]}{data.bonusesIncluded ? ', background bonuses included' : ''}</p>
@@ -151,6 +172,7 @@
 				</li>
 			{/each}
 		</ul>
+		{@render notes('saves')}
 	</section>
 
 	<section class="card vitals" aria-label="Main numbers">
@@ -167,13 +189,16 @@
 			<div><dt>Passive Investigation</dt><dd>{s.passive.investigation}</dd></div>
 		</dl>
 		<p class="mut small">Armor class: {data.acLine}</p>
+		{@render notes('speed')}
 	</section>
 
-	<ActionList actions={data.actions} />
+	<ActionList actions={data.actions} {live} uses={uses.at} />
+	{#if live}<PlayCounts {live} slots={s.slots} rest={uses.rest} />{/if}
 
 	<div class="cols">
 		<section>
 			<h2>Skills</h2>
+			{@render notes('checks')}
 			<p class="key mut small">{#each marks as m (m)}<span><Mark is={m} label={false} />{PROFICIENCY[m]}</span>{/each}</p>
 			<ul class="skills">
 				{#each Object.entries(s.skills) as [name, k] (name)}
@@ -220,7 +245,7 @@
 				{@render spells(data.otherSpells)}
 			{/if}
 
-			{#if s.slots.slots.length || s.slots.pact}
+			{#if !live && (s.slots.slots.length || s.slots.pact)}
 				<h2>Spell slots</h2>
 				<dl class="card slots">
 					{#each s.slots.slots as n, i}
@@ -254,6 +279,10 @@
 
 <SpellPanel />
 
+{#snippet notes(part: 'saves' | 'speed' | 'checks')}
+	{#each live ? conditionNotes(live.play, part) : [] as note (note)}<p class="warn">{note}</p>{/each}
+{/snippet}
+
 {#snippet player(label: string)}
 	{#if !data.pending}
 		<label>{label}
@@ -272,7 +301,13 @@
 			{#each list as sp}
 				<li>
 					<SpellLink id={sp.id} name={sp.name} />
-					<span class="mut small">{[sp.school, sp.concentration && 'concentration', sp.ritual && 'ritual', sp.note].filter(Boolean).join(' · ')}</span>
+					<span class="about mut small">
+						{[sp.school, sp.concentration && !held.has(sp.id) && 'concentration', sp.ritual && 'ritual', sp.note].filter(Boolean).join(' · ')}
+						{#if live && held.has(sp.id)}
+							{const on = $derived(live.play.concentration === sp.id)}
+							<button type="button" class={['hold', { on }]} aria-pressed={on} aria-label="Concentrate on {sp.name}" onclick={() => live.take({ kind: 'concentrate', spellId: on ? null : sp.id })}>{on ? 'Concentrating' : 'Concentrate'}</button>
+						{/if}
+					</span>
 				</li>
 			{/each}
 		</ul>
@@ -322,8 +357,12 @@
 	.options { margin-top: 8px; }
 	.options dd { margin-bottom: 12px; }
 	.spells li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; align-items: baseline; padding: 4px 0; border-bottom: 1px solid var(--line); }
+	.about { display: inline-flex; align-items: center; gap: 8px; }
+	.hold { height: 44px; margin: -10px 0; padding: 0 4px; border: 0; background: none; font-size: var(--small); font-weight: 400; color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+	.hold.on { color: var(--acc); font-weight: 500; text-decoration: none; }
 	.slots { display: flex; flex-wrap: wrap; gap: 16px 40px; margin-top: 8px; }
 	.pre { white-space: pre-wrap; }
+	.warn { color: var(--warn); }
 
 	@media (max-width: 700px) {
 		.abil { grid-template-columns: repeat(3, minmax(0, 1fr)); }

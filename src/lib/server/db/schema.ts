@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import { integer, sqliteTable, text, uniqueIndex, index } from 'drizzle-orm/sqlite-core';
 import type { SheetNumbers } from '../../builder/changes.ts';
 import type { Hideable } from '../../onboarding.ts';
+import type { Play } from '../../rules/play.ts';
 import type { Build, Entry, Item } from '../../rules/types.ts';
 
 const now = sql`(unixepoch())`;
@@ -81,7 +82,6 @@ export type EntryData = Omit<Entry, 'id' | 'type' | 'name'> & {
 	range?: string;
 	components?: string;
 	duration?: string;
-	concentration?: boolean;
 	// Equipment and magic items: shown, not used by the rules engine
 	category?: string;
 	cost?: string;
@@ -124,6 +124,7 @@ export const characters = sqliteTable('characters', {
 	equipment: text('equipment').notNull().default(''), // money and other notes; before `items` is read, everything
 	items: text('items', { mode: 'json' }).$type<Item[]>(), // null until the text is read, see scripts/read-equipment.ts
 	acChange: text('ac_change', { mode: 'json' }).$type<AcChange>(), // the latest
+	play: text('play', { mode: 'json' }).$type<Play>(), // what is spent, conditions and concentration; null before the first step
 	isSample: integer('is_sample', { mode: 'boolean' }).notNull().default(false),
 	updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull().default(now),
 	createdAt: created()
