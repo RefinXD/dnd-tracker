@@ -1,6 +1,7 @@
 <script lang="ts">
 	// Level up or change a character. Rules, options and numbers follow each choice right away, in the browser. A player's work
-	// is saved by itself and then sent to the DM. The DM applies their own changes at once.
+	// is saved by itself and then sent to the DM. The DM applies their own changes at once. Swapping spells or masteries, for
+	// either of them, shows only those and has a button to save.
 	import { onMount, tick } from 'svelte';
 	import { deserialize } from '$app/forms';
 	import { beforeNavigate, goto } from '$app/navigation';
@@ -8,6 +9,7 @@
 	import type { Field, Section } from '#lib/builder/choices.ts';
 	import { addLevel } from '#lib/builder/edits.ts';
 	import { makeContent } from '#lib/builder/options.ts';
+	import { swapBetween, swapFields, swapText, swapTitle } from '#lib/builder/swaps.ts';
 	import ChangesTable from '#lib/characters/builder/ChangesTable.svelte';
 	import NumbersBar from '#lib/characters/builder/NumbersBar.svelte';
 	import SectionCard from '#lib/characters/builder/SectionCard.svelte';
@@ -40,15 +42,21 @@
 	const changed = () => {
 		asking = false;
 		problem = '';
-		if (!start.dm) auto.change({ build: work.now, note: work.note });
+		if (!start.dm && !start.swapping) auto.change({ build: work.now, note: work.note });
 	};
 	const work = new Work({ base, now: start.proposed ?? (leveling && only ? addLevel(base, only) : base), content: makeContent(start.entries), items: start.items, changed });
 	work.note = start.playerNote;
 
-	const { sections } = $derived(work.view);
-	const { open, broken } = $derived(work.points);
+	/** When swapping, only the fields for that, and what is wrong in them. */
+	const fields = start.swapping ? swapFields(base) : null;
+	const sections = $derived(!fields ? work.view.sections : work.view.sections.map((s) => ({ ...s, help: undefined, fields: s.fields.filter((f) => fields.includes(f.name)) })).filter((s) => s.fields.length));
+	const mine = (p: Point) => !fields || fields.includes(p.field ?? '');
+	const open = $derived(work.points.open.filter(mine));
+	const broken = $derived(work.points.broken.filter(mine));
 	const changes = $derived(work.changes);
 	const different = $derived(changes.choices.length > 0 || changes.numbers.length > 0);
+	/** Set when this is all that changes. Then it's saved without the DM's approval. */
+	const swap = $derived(leveling ? null : swapBetween(base, work.now, work.content.lookup));
 
 	// ---- What comes first in a level-up
 
@@ -80,7 +88,7 @@
 	const ENDED = 'Your session has ended. Sign in in another tab, then come back here.';
 	type Result = { ok: true; version?: unknown; to?: string } | { ok: false; message: string; again?: boolean };
 	/** Throws without a connection. */
-	async function post(action: 'save' | 'send' | 'discard' | 'apply', values: Record<string, string>): Promise<Result> {
+	async function post(action: 'save' | 'send' | 'discard' | 'apply' | 'swap', values: Record<string, string>): Promise<Result> {
 		const body = new FormData();
 		for (const [name, value] of Object.entries(values)) body.append(name, value);
 		const res = await fetch(`?/${action}`, { method: 'POST', body, redirect: 'manual', headers: { accept: 'application/json', 'x-sveltekit-action': 'true' } });
@@ -99,8 +107,8 @@
 	let asking = $state(false); // whether to send it with open points
 	let leaving = false;
 
-	/** Sends, discards or applies, and goes back to the sheet. */
-	async function finish(action: 'send' | 'discard' | 'apply', values: () => Record<string, string>, ready: () => Promise<boolean>) {
+	/** Sends, discards, applies or swaps, and goes back to the sheet. */
+	async function finish(action: 'send' | 'discard' | 'apply' | 'swap', values: () => Record<string, string>, ready: () => Promise<boolean>) {
 		if (busy) return;
 		busy = true;
 		problem = '';
@@ -120,7 +128,7 @@
 		}
 	}
 	function send(anyway: boolean) {
-		if (!anyway && open.length + broken.length) return void (asking = true);
+		if (!anyway && !swap && open.length + broken.length) return void (asking = true);
 		if (!stored() && !auto.unsaved) changed(); // a level-up sent just as it opened
 		void finish('send', () => ({ version: auto.version }), () => auto.flush());
 	}
@@ -137,14 +145,16 @@
 	const apply = () =>
 		finish('apply', () => ({
 			build: JSON.stringify(work.now), version: start.version,
-			allow: JSON.stringify(broken.map((p) => ({ code: p.issue!.code, message: p.message, reason: reasons[reasonKey(p)] ?? '' })))
+			allow: JSON.stringify(swap ? [] : broken.map((p) => ({ code: p.issue!.code, message: p.message, reason: reasons[reasonKey(p)] ?? '' })))
 		}), async () => true);
 
-	const unsaved = () => !leaving && (start.dm ? work.now !== base && different : auto.unsaved);
+	const saveSwap = () => finish('swap', () => ({ build: JSON.stringify(work.now), version: start.version }), async () => true);
+
+	const unsaved = () => !leaving && (start.dm || start.swapping ? work.now !== base && different : auto.unsaved);
 	beforeNavigate((nav) => {
 		if (!unsaved()) return;
 		if (nav.willUnload) nav.cancel(); // the browser asks
-		else if (!confirm(start.dm ? 'Leave without applying your changes?' : 'Your last changes aren’t saved yet. Leave anyway?')) nav.cancel();
+		else if (!confirm(start.swapping ? 'Leave without saving your swap?' : start.dm ? 'Leave without applying your changes?' : 'Your last changes aren’t saved yet. Leave anyway?')) nav.cancel();
 	});
 	onMount(() => {
 		const online = () => auto.retry();
@@ -167,7 +177,7 @@
 		at.scrollIntoView({ block: 'center' });
 		(at.querySelector<HTMLElement>('select, input') ?? at).focus({ preventScroll: true });
 	}
-	const title = $derived(leveling ? `${start.name}: level ${before} → ${work.level}` : `Change ${start.name}`);
+	const title = $derived(fields ? `${swapTitle(fields)} for ${start.name}` : leveling ? `${start.name}: level ${before} → ${work.level}` : `Change ${start.name}`);
 </script>
 
 <svelte:head><title>{title} · Party ledger</title></svelte:head>
@@ -175,11 +185,12 @@
 <a href="/characters/{start.id}" class="back">← {start.name}</a>
 <h1>{title}</h1>
 <p class="mut intro">
-	{#if start.dm}Your changes apply as soon as you confirm them at the bottom.{:else}The DM looks at it before anything changes on the sheet. You can leave and come back: your work is saved.{/if}
+	{#if start.swapping}It counts as soon as you save it.{start.dm ? '' : ' The DM doesn’t have to approve it.'}{start.carried ? ' The open request gets the same swap.' : ''}
+	{:else if start.dm}Your changes apply as soon as you confirm them at the bottom.{:else}The DM looks at it before anything changes on the sheet. You can leave and come back: your work is saved.{/if}
 	{#if leveling && fresh.length}<b>{chosen} of {fresh.length} new choices made.</b>{/if}
 </p>
 <noscript><p class="bad">This page needs JavaScript.</p></noscript>
-{#if start.dmNote}<p class="card pre"><b>The DM returned it:</b> {start.dmNote}</p>{/if}
+{#if start.dmNote}<p class="card pre">{#if !start.bySwap}<b>The DM returned it:</b>{/if} {start.dmNote}</p>{/if}
 
 {#if picking}
 	<label class="level">Take the level in
@@ -189,7 +200,7 @@
 			<optgroup label="A new class">{#each others as id (id)}<option value={id}>{CLASSES[id].name} 1</option>{/each}</optgroup>
 		</select>
 	</label>
-{:else if !leveling}
+{:else if !leveling && !start.swapping}
 	<nav aria-label="Parts of the character">{#each sections as s (s.id)}<a href="#{s.id}">{s.title}</a>{/each}</nav>
 {/if}
 
@@ -243,7 +254,7 @@
 
 	{#if broken.length}
 		<h3 class="bad">Against the rules</h3>
-		{#if start.dm}
+		{#if start.dm && !start.swapping && !swap}
 			<p class="mut small">Fix these, or write why you allow them.</p>
 			{#each broken as p (reasonKey(p))}<label class="reason"><span>{p.message}</span><input maxlength="300" placeholder="I allow this, because…" bind:value={reasons[reasonKey(p)]} /></label>{/each}
 		{:else}{@render points(broken)}{/if}
@@ -253,8 +264,10 @@
 		{@render points(open)}
 	{/if}
 
-	{#if !start.dm}
+	{#if swap && !start.swapping}<p>{start.dm ? 'This is only a swap, so the sheet says what and when.' : 'This is only a swap, so the DM doesn’t have to approve it.'}</p>{/if}
+	{#if !start.dm && !start.swapping && (!swap || work.note)}
 		<label>Note for the DM (optional)<textarea rows="3" maxlength="1000" bind:value={work.note} oninput={changed}></textarea></label>
+		{#if swap}<p class="mut small">The DM doesn't get this note, since there's nothing to approve.</p>{/if}
 	{/if}
 
 	{#if problem}<p class="bad" role="alert">{problem}</p>{/if}
@@ -265,12 +278,16 @@
 		</div>
 	{/if}
 	<div class="acts">
-		{#if start.dm}
-			<button type="button" class="primary" disabled={busy || !different || unexplained > 0} onclick={apply}>Apply the changes</button>
+		{#if start.swapping}
+			<button type="button" class="primary" disabled={busy || !swap} onclick={saveSwap}>Save</button>
 			<a class="button" href="/characters/{start.id}">Cancel</a>
-			{#if unexplained}<span class="mut small">{unexplained === 1 ? 'One broken rule needs' : `${unexplained} broken rules need`} a reason first.</span>{/if}
+			{#if different && !swap}<span class="mut small">You can save once every place is filled by the rules.</span>{/if}
+		{:else if start.dm}
+			<button type="button" class="primary" disabled={busy || !different || (!swap && unexplained > 0)} onclick={apply}>{swap ? 'Save' : 'Apply the changes'}</button>
+			<a class="button" href="/characters/{start.id}">Cancel</a>
+			{#if unexplained && !swap}<span class="mut small">{unexplained === 1 ? 'One broken rule needs' : `${unexplained} broken rules need`} a reason first.</span>{/if}
 		{:else}
-			<button type="button" class="primary" disabled={busy || !different} onclick={() => send(false)}>Send to the DM</button>
+			<button type="button" class="primary" disabled={busy || !different} onclick={() => send(false)}>{swap ? 'Save' : 'Send to the DM'}</button>
 			<details>
 				<summary class="button">Discard…</summary>
 				<div class="asking"><p>Discard your changes? This can't be undone.</p><button type="button" disabled={busy} onclick={discard}>Yes, discard them</button></div>
@@ -279,7 +296,7 @@
 	</div>
 </section>
 
-<NumbersBar numbers={changes.numbers} {save} dm={start.dm} />
+<NumbersBar numbers={changes.numbers} {save} text={start.swapping ? (swap ? swapText(swap) : different ? 'Not every place is filled by the rules.' : 'Nothing swapped yet.') : undefined} go={start.swapping || swap ? 'Check and save' : start.dm ? 'Check and apply' : 'Check and send'} />
 <SpellPanel />
 
 <style>

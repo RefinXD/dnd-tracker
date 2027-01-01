@@ -3,24 +3,25 @@
 	import type { SaveState } from '#lib/builder/autosave.ts';
 	import type { Change } from '#lib/builder/changes.ts';
 
-	let { numbers, save, dm }: { numbers: Change[]; save: SaveState | null; dm: boolean } = $props();
+	/** `text` takes the place of the numbers. `go` is the link to the end of the page. */
+	let { numbers, save, text, go }: { numbers: Change[]; save: SaveState | null; text?: string; go: string } = $props();
 
 	const MOST = 5;
 	const time = (d: Date) => d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 </script>
 
 <div class="bar">
-	<dl aria-label="Numbers that change">
+	{#if text}<p>{text}</p>{:else}<dl aria-label="Numbers that change">
 		{#each numbers.slice(0, MOST) as n (n.label)}<div><dt>{n.label}</dt><dd><span class="mut">{n.before || '–'} →</span> <b>{n.after || '–'}</b></dd></div>{/each}
 		{#if !numbers.length}<div class="mut">No numbers change yet.</div>{/if}
-	</dl>
+	</dl>{/if}
 	{#if numbers.length > MOST}<a class="more" href="#finish">and {numbers.length - MOST} more</a>{/if}
 	<div class="save">
 		<span role="status">
 			{#if save?.kind === 'saving'}Saving…{:else if save?.kind === 'saved'}Saved {time(save.at)}{:else if save}<span class="bad">{save.message}</span>{/if}
 		</span>
 		{#if save?.kind === 'stopped'}<button type="button" onclick={() => location.reload()}>Reload</button>{/if}
-		<a href="#finish">{dm ? 'Check and apply' : 'Check and send'}</a>
+		<a href="#finish">{go}</a>
 	</div>
 </div>
 

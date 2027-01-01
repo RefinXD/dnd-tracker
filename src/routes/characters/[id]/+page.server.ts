@@ -5,11 +5,12 @@ import { loadContent } from '#lib/server/content.ts';
 import { describeActions, describeBuild, describeItems } from '#lib/server/describe-build.ts';
 import { allow, disallow, readReason, reviewBuild } from '#lib/server/party/core.ts';
 import { buildChanges } from '#lib/builder/changes.ts';
+import { swapFields, swapText, swapTitle } from '#lib/builder/swaps.ts';
 import { acLine, gearReminders, isProficient, wear } from '#lib/rules/index.ts';
 import { changeItem, itemChangeFrom, itemChoices, setAcBonus, setTraining } from '#lib/server/party/equipment.ts';
-import { acceptRequest, changeRequestBuild, discardRequest, openRequest, returnRequest, takeBackRequest, type Refused } from '#lib/server/party/requests.ts';
+import { acceptRequest, changeRequestBuild, discardRequest, latestSwap, openRequest, returnRequest, takeBackRequest, type Refused } from '#lib/server/party/requests.ts';
 import { shownPlay } from '#lib/server/party/play.ts';
-import { requestFor } from '#lib/server/party/request-view.ts';
+import { dateOf, requestFor } from '#lib/server/party/request-view.ts';
 import { openPoints } from '#lib/server/party/settle.ts';
 import { acceptDraft, canManage, canSee, changeBuild, getCharacter, members, OPEN_REQUEST, returnDraft, saveAnswers, sendToPlayer, setOwner, submitDraft, takeBack, versionOf } from '#lib/server/party/store.ts';
 import { formValues } from '#lib/server/library/core.ts';
@@ -39,6 +40,9 @@ export const load = (({ locals, params, url }) => {
 	const { lookup } = content;
 	const { sheet, ...review } = reviewBuild(build, lookup, imported, c.items);
 	const canEdit = canManage(me, found) && !!c.items;
+	const canChange = canManage(me, found) && !c.isSample;
+	const swaps = canChange ? swapFields(build) : [];
+	const lastSwap = c.build && latestSwap(params.id, lookup);
 	const search = canEdit ? (url.searchParams.get('find') ?? '').trim().slice(0, 100) : '';
 	return {
 		pending: false as const,
@@ -78,7 +82,9 @@ export const load = (({ locals, params, url }) => {
 			changes: imported?.before ? buildChanges(wear(imported.before, c.items, lookup), wear(draft, c.items, lookup), lookup) : null
 		},
 		dm,
-		canChange: canManage(me, found) && !c.isSample,
+		canChange,
+		swap: swaps.length ? swapTitle(swaps) : null,
+		lastSwap: lastSwap && `Last swap, ${dateOf(lastSwap.at)}: ${swapText(lastSwap)}.`,
 		tipsHidden: hiddenHelp(me.id).includes('tips'),
 		importedFrom: imported?.from,
 		people: dm ? members(me.campaignId) : [],

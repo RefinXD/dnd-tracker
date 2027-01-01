@@ -42,12 +42,14 @@
 	{#if r.review}
 		<h2 id="request">{title}, sent by {r.owner ?? 'a player who was removed'} {r.sent}</h2>
 		{#if r.playerNote}<p class="pre"><b>{r.owner ? `${r.owner}'s note:` : "Player's note:"}</b> {r.playerNote}</p>{/if}
-		{#if r.dmNote}<p class="pre"><b>You returned it before:</b> {r.dmNote}</p>{/if}
+		{#if r.dmNote && !r.bySwap}<p class="pre"><b>You returned it before:</b> {r.dmNote}</p>{/if}
 		<p class="mut small">{r.level ? `The sheet below still shows ${name} at level ${level}.` : 'The sheet below stays as it is until you accept.'}</p>
 	{:else if dm}
 		<h2 id="request">An unfinished change</h2>
 		{#if !r.owner}
 			<p>The player who made this was removed, so nobody can finish it. Discard it, and you can give {name} to someone else.</p>
+		{:else if r.state === 'returned' && r.bySwap}
+			<p>A spell or mastery swap changed it, so it went back to {r.owner} to check. You see it again once they send it.</p>
 		{:else if r.state === 'returned'}
 			<p>You returned it to {r.owner}. You see it again once they send it.</p>
 			<p class="pre"><b>Your note:</b> {r.dmNote}</p>
@@ -61,7 +63,7 @@
 		{#if r.state === 'submitted'}
 			<p>You sent it {r.sent}, and the DM is looking at it. Until they accept it, the sheet below stays as it is.</p>
 		{:else if r.state === 'returned'}
-			<p class="pre"><b>The DM returned it:</b> {r.dmNote}</p>
+			<p class="pre">{#if !r.bySwap}<b>The DM returned it:</b>{/if} {r.dmNote}</p>
 		{:else}
 			<p>You haven't sent this to the DM yet.</p>
 		{/if}

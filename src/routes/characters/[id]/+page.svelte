@@ -83,10 +83,13 @@
 		</div>
 		<div class="lvl"><span class="mut small">Level</span><b class="figure">{s.level}</b></div>
 	</section>
-	{#if data.canChange && !data.request}
+	{#if data.canChange && (!data.request || data.swap)}
 		<div class="change">
-			{#if s.level < 20}<a class="button" href="/characters/{page.params.id}/change?mode=level">Level up</a>{/if}
-			<a class="button" href="/characters/{page.params.id}/change">Change something</a>
+			{#if !data.request}
+				{#if s.level < 20}<a class="button" href="/characters/{page.params.id}/change?mode=level">Level up</a>{/if}
+				<a class="button" href="/characters/{page.params.id}/change">Change something</a>
+			{/if}
+			{#if data.swap}<a class="button" href="/characters/{page.params.id}/change?mode=swap">{data.swap}</a>{/if}
 		</div>
 	{/if}
 
@@ -250,6 +253,7 @@
 				<h2>{data.spellsByClass.length ? 'Other spells' : 'Spells'}</h2>
 				{@render spells(data.otherSpells)}
 			{/if}
+			{#if data.lastSwap}<p class="mut small swap">{data.lastSwap}</p>{/if}
 
 			{#if !live && (s.slots.slots.length || s.slots.pact)}
 				<h2>Spell slots</h2>
@@ -368,6 +372,7 @@
 	.about { display: inline-flex; align-items: center; gap: 8px; }
 	.hold { height: 44px; margin: -10px 0; padding: 0 4px; border: 0; background: none; font-size: var(--small); font-weight: 400; color: inherit; text-decoration: underline; text-underline-offset: 3px; }
 	.hold.on { color: var(--acc); font-weight: 500; text-decoration: none; }
+	.swap { margin-top: 12px; }
 	.slots { display: flex; flex-wrap: wrap; gap: 16px 40px; margin-top: 8px; }
 	.pre { white-space: pre-wrap; }
 	.warn { color: var(--warn); }
