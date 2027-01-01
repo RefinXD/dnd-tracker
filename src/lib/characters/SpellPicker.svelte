@@ -13,9 +13,13 @@
 		/** For exactly one spell: the words for not having picked. Shows round buttons instead of tick boxes. */
 		none?: string;
 		picked: string[];
+		fresh?: boolean; // marks it as new in a level-up
+		atLeast?: boolean; // more than `count` is fine, as in a spellbook
 	}
-	let { name, label, options, count, none, picked = $bindable() }: Props = $props();
+	let { name, label, options, count, none, atLeast = false, fresh = false, picked = $bindable() }: Props = $props();
 	const uid = $props.id();
+	const UNKNOWN = 99; // nobody knows how many there should be
+	const full = $derived(none === undefined && !atLeast && picked.length >= count);
 
 	let q = $state('');
 	let traits = $state<Trait[]>([]);
@@ -47,7 +51,7 @@
 </script>
 
 <fieldset>
-	<legend>{label}: <span aria-live="polite">{picked.length} of {count} chosen</span></legend>
+	<legend>{label}: <span aria-live="polite">{picked.length}{count < UNKNOWN ? ` of ${atLeast ? 'at least ' : ''}${count}` : ''} chosen</span>{#if fresh} <span class="new">New</span>{/if}</legend>
 	{#if !options.length}<p class="mut small">Nothing to choose from yet.</p>{/if}
 
 	{#if options.length > 6}
@@ -80,13 +84,13 @@
 			{#each group.options as o (o.id)}
 				{const on = $derived(picked.includes(o.id))}
 				<li class={{ on }}>
-					<label class={['tick', { full: none === undefined && picked.length >= count && !on }]}>
+					<label class={['tick', { full: full && !on }]}>
 						<input
 							type={none === undefined ? 'checkbox' : 'radio'} {name} value={o.id} checked={on} aria-labelledby="{uid}-{o.id}"
-							disabled={none === undefined && picked.length >= count && !on} onchange={() => pick(o.id)}
+							disabled={full && !on} onchange={() => pick(o.id)}
 						/>
 					</label>
-					<span class="what"><span id="{uid}-{o.id}"><SpellLink id={o.id} name={o.name} /></span>{#if o.traits}<span class="mut small">{traitLine(o)}</span>{/if}</span>
+					<span class="what"><span id="{uid}-{o.id}"><SpellLink id={o.id} name={o.name} /></span>{#if o.traits}<span class="mut small">{traitLine(o)}</span>{/if}{#if o.blocked}<span class="bad small">{o.blocked}</span>{/if}</span>
 				</li>
 			{/each}
 		</ul>
@@ -96,6 +100,7 @@
 <style>
 	fieldset { grid-column: 1 / -1; margin: 0; border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; }
 	legend { padding: 0 4px; font-weight: 500; }
+	.new { padding: 0 8px; border: 1px solid var(--acc); border-radius: 999px; color: var(--acc); font-size: 12px; }
 	.filter { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
 	.filter input { flex: 1 1 200px; width: auto; height: 32px; }
 	.filter select { width: auto; height: 32px; }

@@ -77,6 +77,7 @@ export const load = (({ locals, params, url }) => {
 			changes: imported?.before ? buildChanges(wear(imported.before, c.items, lookup), wear(draft, c.items, lookup), lookup) : null
 		},
 		dm,
+		canChange: canManage(me, found) && !c.isSample,
 		tipsHidden: hiddenHelp(me.id).includes('tips'),
 		importedFrom: imported?.from,
 		people: dm ? members(me.campaignId) : [],

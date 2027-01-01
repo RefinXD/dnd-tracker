@@ -146,3 +146,11 @@ timed('flush waits for the save that is under way', async () => {
 	assert.equal(await done, true);
 	assert.equal(save.version, 'v1');
 });
+
+timed('stopping gives up what is left', async () => {
+	const { save, sent } = page();
+	save.change('a');
+	await save.stop();
+	await pass(60_000);
+	assert.deepEqual([sent, save.unsaved], [[], false]);
+});
