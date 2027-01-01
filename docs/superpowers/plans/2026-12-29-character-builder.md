@@ -40,7 +40,8 @@ differ, the newer one counts: armor class is always calculated, and armor lives 
 2 ─┴─ 3 ── A ─┴─ B ─┘          └─ C ─┘
 ```
 
-PRs 1 to 7, A, B and D are merged.
+Everything up to PRs 8 and C is merged. **Left: 9 and 10.** In a merged PR's section, an open box only means that nobody ticked it
+here. The evidence is in the PR on GitHub.
 
 - PRs 1 and 2 run side by side from `main`: they share no file. So do 3 and 4, once 1 and 2 are done.
 - Side by side: 5 and A, 6 and B, 8 and C. A, 6 and C each add a migration, so they never run together. 6 and B both touch
@@ -50,7 +51,6 @@ PRs 1 to 7, A, B and D are merged.
 - A PR branches from `main`, or from the PR it waits for if that one isn't merged yet.
 - This plan and the design were committed with PR 1. The equipment and actions design, and the changes to this plan, go in
   with PR A.
-- `stronger-passwords` also changes the README. Merge it before PR 10 to avoid a conflict.
 
 ## How it runs
 
@@ -148,6 +148,8 @@ differ between runs.
 
 ## PR 1: share legal options and before/after
 
+*Merged as #7.*
+
 **You can see:** nothing new. The form for imported drafts and the DM's review of it work as before.
 
 **Files:** Create `src/lib/builder/{options,changes}.ts`, `src/lib/builder/options.test.ts`, `scripts/bench.ts`. Modify `src/lib/server/party/{settle,core}.ts`, `src/lib/server/party/settle.test.ts` (import paths only), `src/routes/characters/[id]/+page.server.ts`, `package.json`
@@ -175,6 +177,8 @@ numberPairs, numbersOf // moved from core.ts, which imports them
 ---
 
 ## PR 2: feat choices, weapon masteries and class options
+
+*Merged as #8.*
 
 **You can see:** nothing new yet. The rules now know what a feat or an invocation asks for.
 
@@ -274,6 +278,8 @@ test('which weapons a class can master', () => {
 
 ## PR 3: the library records it
 
+*Merged as #12.*
+
 **You can see:** feats, invocations and Metamagic in the library say what they ask for, and the DM can add and edit them.
 
 **Files:** Modify `src/lib/library/{fields,describe}.ts`, `src/lib/library/EntryForm.svelte`, `src/lib/server/library/{core,store}.ts`, `src/routes/library/{new,[id]/edit}/+page.server.ts`, `scripts/{seed,srd-2024}.ts`. Test: `src/lib/server/library/library.test.ts`, `src/lib/server/library/store.test.ts` (new)
@@ -306,6 +312,8 @@ test('which weapons a class can master', () => {
 ---
 
 ## PR 4: a build as choices
+
+*Merged as #13.*
 
 **You can see:** nothing new yet. This is what the page will show.
 
@@ -383,6 +391,8 @@ test('no issue gets lost', () => {
 
 ## PR 5: one change at a time, and safe reading
 
+*Merged as #15.*
+
 **You can see:** nothing new yet.
 
 - [ ] **Armor leaves the builder,** as its own commit: `choicesFor` loses the section `armor` with the fields `armor` and `shield`, and `options.ts` loses `armorOptions`, `armorId`, `readArmor` and `armorValue`. `buildChanges` loses the rows Armor and Shield. Their tests go. Armor is changed in the equipment list of PR A.
@@ -442,6 +452,8 @@ what the player saved before: what it has stays readable when the library loses 
 ---
 
 ## PR A: the equipment list
+
+*Merged as #14.*
 
 **You can see:** equipment is a list that players change themselves, and armor class follows what they wear.
 
@@ -548,6 +560,8 @@ itemChoices(campaignId: string, q: string): { id: string; name: string; type: st
 
 ## PR 6: requests
 
+*Merged as #17.*
+
 **You can see:** nothing new yet. The server can keep, send and accept a level-up.
 
 **Files:** Create `src/lib/server/party/requests.ts`, `src/lib/server/party/requests.test.ts`, `drizzle/0007_*` (made by `npm run db:generate`). Modify `src/lib/server/db/schema.ts`, `src/lib/server/party/store.ts`, `src/routes/characters/[id]/+page.server.ts`
@@ -597,6 +611,8 @@ approved build. Taking a request back needs none, since nothing gets lost. The f
 ---
 
 ## PR B: actions
+
+*Merged as #16.*
 
 **You can see:** every sheet has an **Actions** section, with attacks and what else the character can do on a turn.
 
@@ -651,6 +667,8 @@ EVERYONE: { name: string; text: string }[]; // Attack, Dash, Disengage, Dodge, H
 
 ## PR 7: the DM's side
 
+*Merged as #19.*
+
 **You can see:** the DM finds waiting requests on the home page, sees what changed, and accepts or returns them.
 
 **Files:** Create `src/lib/server/party/request-view.ts` (who sees what of a request), `src/lib/characters/{RequestReview,ReviewLists}.svelte`, `src/lib/characters/builder/ChangesTable.svelte`. Modify `src/routes/characters/[id]/{+page.server.ts,+page.svelte}`, `src/routes/{+page.server.ts,+page.svelte}`
@@ -668,6 +686,8 @@ EVERYONE: { name: string; text: string }[]; // Attack, Dash, Disengage, Dodge, H
 ---
 
 ## PR D: what items do
+
+*Merged as #20.*
 
 **You can see:** the actions of what a character carries, such as throwing a Staff of the Python or drinking a potion. The DM can set the actions of any item.
 
@@ -723,6 +743,8 @@ ITEM_ACTIONS: Record<string, ActionTag[]>; NO_ITEM_ACTION: string[]; UNSAID: str
 
 ## PR 8: the page
 
+*Merged as #21.*
+
 **You can see:** **Level up** and **Change something** on a character, with rules, options and numbers that update as you choose.
 
 **Files:** Create `src/routes/characters/[id]/change/{+page.server.ts,+page.svelte}`, `src/lib/characters/builder/{SectionCard,FieldInput,NumbersBar}.svelte`. Modify `src/routes/characters/[id]/{+page.server.ts,+page.svelte}`
@@ -754,6 +776,8 @@ ITEM_ACTIONS: Record<string, ActionTag[]>; NO_ITEM_ACTION: string[]; UNSAID: str
 ---
 
 ## PR C: keeping track
+
+*Merged as #22.*
 
 **You can see:** spell slots and uses to tick off, conditions, concentration, and buttons for a short and a long rest.
 
@@ -852,7 +876,8 @@ takeStep(me: Me, characterId: string, s: Step): { ok: true; play: Play; stamp: s
 
 ## PR 9: swaps
 
-**You can see:** players change prepared spells and weapon masteries themselves, and the sheet shows the last swap.
+**You can see:** players change prepared spells and weapon masteries themselves, and the sheet shows the last swap. The DM can do it
+for them.
 
 **Files:** Create `src/lib/builder/swaps.ts`. Modify `src/lib/server/party/{requests,requests.test}.ts`, `src/lib/builder/builder.test.ts`, the page from PR 8 and the character page
 
@@ -863,22 +888,29 @@ swapFields(b: Build): string[]; // 'prepared.<class>' for cleric, druid, paladin
 swapBetween(before: Build, after: Build, lookup: Lookup): { out: string[]; in: string[] } | null; // names; null: not an allowed swap
 carrySwap(before: Build, after: Build, request: Build): Build;
 // requests.ts
-saveSwap(me: Me, characterId: string, input: { build: unknown; version: string }): { ok: true } | Refused; // version: the approved build's
+// The character's player or the DM. `version`: the approved build's
+saveSwap(me: Me, characterId: string, input: { build: unknown; version: string }): { ok: true } | Refused;
 latestSwap(characterId: string, lookup: Lookup): { at: Date; out: string[]; in: string[] } | null; // from the row's base and proposed
 ```
 
 - [ ] **Unit, for `swaps.ts`.** Allowed: a druid's Moonbeam for Barkskin, a wizard preparing another spell from the book, a mastery, filling an empty place. Not allowed (`null`): a cantrip, a bard's prepared spell, a spell added to the wizard's book, a swap plus any other change, a swap that adds a broken rule or an open choice, no change at all. A rule that was already broken before doesn't stop a swap. `carrySwap` takes out what was taken out and adds what was added once, and leaves the request's other changes alone.
 - [ ] **Unit, for `requests.ts`:**
   - `saveSwap` changes the approved build, and stores a `swap` request that is already `approved`.
-  - With an open request, `base` and `proposed` get the swap too, and it can still be accepted.
-  - If the carried swap gives a submitted request a new problem or open choice, its state becomes `returned`, with the DM note "Your spell or mastery swap changed this request. Check it and send it again."
+  - The player and the DM can both swap, whoever has an open request. Another player is refused.
+  - With an open request, `base` and `proposed` get the swap too, and it can still be accepted. `base` is set to exactly the build
+    that was stored, since `acceptRequest` only accepts when the two are equal.
+  - If the carried swap gives a submitted request a new problem or open choice, its state becomes `returned`, with the DM note "A spell or mastery swap changed this request. Check it and send it again." It doesn't say whose swap, since the DM can make one too.
   - `sendRequest` with only an allowed swap saves it as a swap and removes the request.
-  - Someone else's character, and a build that isn't a swap, are refused.
+  - A build that isn't a swap is refused.
   - `saveSwap` goes through `dropUnusedAllowed`, like accepting. A swap carried into a request changes its `version`, so a page that is open on it has to be reloaded.
+- [ ] **Load:** `?mode=swap` opens for the player and the DM, also while a request is open. PR 8's `load` sends people back to the sheet
+  then: the DM always, and the player once it's sent. Swap mode skips that. It gives the approved build and its version, and nothing of
+  the request, which the DM may not see before it's sent.
 - [ ] **Page:** `?mode=swap` shows only `swapFields`, starts from the approved build, and has a **Save** button instead of saving by itself. In the other modes the button says **Save** when `swapBetween` finds a swap.
-- [ ] **Sheet:** the button **Swap spells or masteries** when `swapFields` isn't empty, also while a request is open. Below the spells: "Last swap, 29 December: Moonbeam for Barkskin."
-- [ ] **Live.** Swap while a level-up waits for the DM, then accept it: the sheet has both. Try to post a cantrip as a swap: refused.
-- [ ] **Perf.** A character page on the server: fails if the middle is more than 10 ms above PR 8.
+- [ ] **Sheet:** for the player and the DM, the button **Swap spells or masteries** when `swapFields` isn't empty, also while a request is open. Below the spells: "Last swap, 29 December: Moonbeam for Barkskin."
+- [ ] **Live.** Swap while a level-up waits for the DM, as the player and once more as the DM, then accept it: the sheet has both. Try to post a cantrip as a swap: refused.
+- [ ] **Perf.** A character page on the server: fails if the middle is more than 10 ms above `main` with PRs 8 and C, measured in the same sitting. On
+  2027-01-01 that was 11 ms.
 - [ ] **The DM looks before it merges.** The button, the swap view and the line on the sheet.
 
 ---
@@ -907,6 +939,7 @@ From the design, plus what was found while planning and in the review of PR 6:
 ## Not proven yet
 
 - **The class option list** matches a web copy of the SRD 5.2, not the official 5.2.1 document.
-- **Ten players asking every 10 seconds** through the funnel. PR C measures one answer, not the whole table.
+- **Ten players asking every 10 seconds** through the funnel. On the DM's PC without the funnel, ten at 20 times that rate got their
+  answers in 9 ms, and 95% of them within 30 ms.
 - **A real phone.** The live boxes use a phone-sized window.
 - **Reviewers from another vendor.** pstack wants one on its panels. In Claude Code all seats are Claude models.
